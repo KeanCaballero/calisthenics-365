@@ -1,0 +1,243 @@
+import { getAdaptedTemplates } from '../data/program';
+import type {
+  RecoveryLog,
+  ScheduleOverride,
+  SetLog,
+  UserProfile,
+  WorkoutSession,
+  WorkoutTemplate,
+} from '../types';
+import { diffDays, getLocalDateString, getWeekDates, parseLocalDate } from '../utils/dates';
+
+export interface BmiResult {
+  value: number;
+  label: string;
+}
+
+export function calculateBmi(heightCm: number, weightKg: number): BmiResult {
+  if (heightCm <= 0 || weightKg <= 0) {
+    return { value: 0, label: 'Invalid input' };
+  }
+  const heightM = heightCm / 100;
+  const raw = weightKg / (heightM * heightM);
+  const value = Math.round(raw * 10) / 10;
+
+  let label = 'Normal range';
+  if (value < 18.5) label = 'Below standard range';
+  else if (value < 25) label = 'Standard reference range';
+  else if (value < 30) label = 'Above standard range';
+  else label = 'Elevated range';
+
+  return { value, label };
+}
+
+export function calculateProteinTarget(
+  weightKg: number,
+  override?: { min: number; max: number } | null
+): { min: number; max: number } {
+  if (override && override.min > 0 && override.max >= override.min) {
+    return override;
+  }
+  // 1.6 - 2.0 g/kg rounded to nearest 5g (for 55 kg -> 90 - 110 g/day)
+  const min = Math.max(40, Math.round((weightKg * 1.6) / 5) * 5);
+  const max = Math.max(min + 10, Math.round((weightKg * 2.0) / 5) * 5);
+  return { min, max };
+}
+
+export function formatWeight(weightKg: number, unitSystem: 'metric' | 'imperial'): string {
+  if (unitSystem === 'imperial') {
+    const lbs = Math.round(weightKg * 2.20462 * 10) / 10;
+    return `${lbs} lb`;
+  }
+  return `${Math.round(weightKg * 10) / 10} kg`;
+}
+
+export function formatHeight(heightCm: number, unitSystem: 'metric' | 'imperial'): string {
+  if (unitSystem === 'imperial') {
+    const totalInches = Math.round(heightCm / 2.54);
+    const feet = Math.floor(totalInches / 12);
+    const inches = totalInches % 12;
+    return `${feet}'${inches}"`;
+  }
+  return `${heightCm} cm`;
+}
+
+export function getProgramDayAndWeek(
+  programStartDate: string,
+  todayStr: string = getLocalDateString()
+): { day: number; week: number } {
+  const elapsed = Math.max(0, diffDays(programStartDate, todayStr));
+  return {
+    day: Math.min(365, elapsed + 1),
+    week: Math.floor(elapsed / 7) + 1,
+  };
+}
+
+/**
+ * Determines the scheduled workout template for a given date.
+ * - Honors explicit ScheduleOverrides first.
+ * - Alternates A/B/A on odd weeks and B/A/B on even weeks.
+ * - Never stacks missed workouts onto the following day.
+ */
+export function getScheduledTemplateForDate(
+  dateStr: string,
+  profile: UserProfile,
+  overrides: ScheduleOverride[] = []
+): WorkoutTemplate {
+  const templates = getAdaptedTemplates(profile.availableEquipment);
+  const byId = Object.fromEntries(templates.map((t) => [t.id, t]));
+
+  const override = overrides.find((o) => o.date === dateStr);
+  if (override && byId[override.templateId]) {
+    return byId[override.templateId];
+  }
+
+  const d = parseLocalDate(dateStr);
+  const dow = d.getDay(); // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+
+  const strengthDays =
+    profile.availableWorkoutDays.length > 0
+      ? [...profile.availableWorkoutDays].sort((a, b) => a - b)
+      : [1, 3, 5];
+
+  const elapsedDays = Math.max(0, diffDays(profile.programStartDate, dateStr));
+  const weekIndex = Math.floor(elapsedDays / 7); // 0-indexed: even=week 1 (A/B/A), odd=week 2 (B/A/B)
+
+  const strengthIdx = strengthDays.indexOf(dow);
+  if (strengthIdx !== -1) {
+    const isWorkoutA = (weekIndex + strengthIdx) % 2 === 0;
+    return isWorkoutA ? byId['workout-a'] : byId['workout-b'];
+  }
+
+  // Default weekly rhythm for non-strength days:
+  // Tuesday (2) & Saturday (6) -> Cardio, Thursday (4) -> Active Recovery, Sunday (0) -> Rest
+  if (dow === 2 || dow === 6) {
+    return byId['cardio-walk'];
+  }
+  if (dow === 4) {
+    return byId['active-recovery'];
+  }
+  if (dow === 0) {
+    return byId['rest'];
+  }
+  // Any other non-strength weekday defaults to Active Recovery
+  return byId['active-recovery'];
+}
+
+export interface WeeklySummary {
+  weekDates: string[];
+  plannedStrength: number;
+  completedStrength: number;
+  plannedCardio: number;
+  completedCardio: number;
+  recoveryDays: number;
+  totalPlannedActive: number;
+  totalCompletedActive: number;
+  completionPercent: number;
+}
+
+export function getWeeklySummary(
+  sessions: WorkoutSession[],
+  recoveryLogs: RecoveryLog[],
+  profile: UserProfile,
+  overrides: ScheduleOverride[] = [],
+  referenceDate: string = getLocalDateString()
+): WeeklySummary {
+  const weekDates = getWeekDates(referenceDate);
+  const weekSet = new Set(weekDates);
+
+  let plannedStrength = 0;
+  let plannedCardio = 0;
+
+  for (const d of weekDates) {
+    const tpl = getScheduledTemplateForDate(d, profile, overrides);
+    if (tpl.type === 'strength') plannedStrength++;
+    else if (tpl.type === 'cardio') plannedCardio++;
+  }
+
+  const weekCompleted = sessions.filter(
+    (s) => s.status === 'completed' && weekSet.has(s.date)
+  );
+  const completedStrength = weekCompleted.filter((s) => s.type === 'strength').length;
+  const completedCardio = weekCompleted.filter((s) => s.type === 'cardio').length;
+
+  const recoveryLogDates = new Set(
+    recoveryLogs
+      .filter((r) => weekSet.has(r.date) && (r.markedRecoveryDay || r.mobilityCompleted))
+      .map((r) => r.date)
+  );
+  for (const s of weekCompleted) {
+    if (s.type === 'recovery') recoveryLogDates.add(s.date);
+  }
+
+  const totalPlannedActive = Math.max(1, plannedStrength + plannedCardio);
+  const totalCompletedActive = completedStrength + completedCardio;
+  const completionPercent = Math.min(
+    100,
+    Math.round((totalCompletedActive / totalPlannedActive) * 100)
+  );
+
+  return {
+    weekDates,
+    plannedStrength,
+    completedStrength,
+    plannedCardio,
+    completedCardio,
+    recoveryDays: recoveryLogDates.size,
+    totalPlannedActive,
+    totalCompletedActive,
+    completionPercent,
+  };
+}
+
+export function getExercisePersonalRecord(
+  exerciseId: string,
+  setLogs: SetLog[],
+  completedSessionIds: Set<string>
+): number | null {
+  let maxVal: number | null = null;
+  for (const log of setLogs) {
+    if (
+      log.exerciseId === exerciseId &&
+      log.completed &&
+      completedSessionIds.has(log.sessionId)
+    ) {
+      if (maxVal === null || log.completedValue > maxVal) {
+        maxVal = log.completedValue;
+      }
+    }
+  }
+  return maxVal;
+}
+
+export function calculateTrainingConsistency(
+  sessions: WorkoutSession[],
+  programStartDate: string,
+  todayStr: string = getLocalDateString()
+): { activeWeeks: number; totalWorkouts: number; currentStreakDays: number } {
+  const completed = sessions.filter((s) => s.status === 'completed');
+  if (completed.length === 0) {
+    return { activeWeeks: 0, totalWorkouts: 0, currentStreakDays: 0 };
+  }
+
+  const uniqueDates = Array.from(new Set(completed.map((s) => s.date))).sort();
+  // Active weeks with >= 1 completed session
+  const weekKeys = new Set(
+    uniqueDates.map((d) => {
+      const elapsed = Math.max(0, diffDays(programStartDate, d));
+      return Math.floor(elapsed / 7);
+    })
+  );
+
+  // Consecutive training weeks or days count (count unique training days in last 7 days)
+  const sevenDaysAgo = parseLocalDate(todayStr);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const sevenDayCutoff = getLocalDateString(sevenDaysAgo);
+  const recentActiveDays = uniqueDates.filter((d) => d >= sevenDayCutoff && d <= todayStr).length;
+
+  return {
+    activeWeeks: weekKeys.size,
+    totalWorkouts: completed.length,
+    currentStreakDays: recentActiveDays,
+  };
+}

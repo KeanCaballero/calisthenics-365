@@ -1,0 +1,694 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Plus,
+  Scale,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import { EXERCISE_MAP } from '../data/exercises';
+import { db } from '../db/database';
+import {
+  useBodyMeasurements,
+  useProfile,
+  useSetLogs,
+  useWorkoutSessions,
+} from '../hooks/useAppData';
+import {
+  calculateBmi,
+  formatWeight,
+  getExercisePersonalRecord,
+} from '../services/metrics';
+import type { BodyMeasurement } from '../types';
+import {
+  formatDuration,
+  formatShortDate,
+  getLocalDateString,
+  getWeekDates,
+} from '../utils/dates';
+import { Badge, Card, EmptyState, SectionHeader, StatTile } from '../components/UiPrimitives';
+
+const TRACKED_EXERCISES = [
+  { id: 'standard-pushups', label: 'Standard Push-ups', unit: 'reps' },
+  { id: 'bodyweight-squats', label: 'Bodyweight Squats', unit: 'reps' },
+  { id: 'pike-pushups', label: 'Pike Push-ups', unit: 'reps' },
+  { id: 'side-planks', label: 'Side Planks', unit: 'sec' },
+  { id: 'dead-bugs', label: 'Dead Bugs', unit: 'reps/side' },
+  { id: 'pull-ups', label: 'Pull-ups', unit: 'reps' },
+];
+
+export const ProgressPage: React.FC = () => {
+  const profile = useProfile();
+  const sessions = useWorkoutSessions();
+  const setLogs = useSetLogs();
+  const measurements = useBodyMeasurements();
+
+  const [rangeFilter, setRangeFilter] = useState<'weekly' | 'monthly'>('monthly');
+  const [chartExerciseId, setChartExerciseId] = useState('standard-pushups');
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
+
+  // Body measurement form
+  const [date, setDate] = useState(getLocalDateString());
+  const [weightKg, setWeightKg] = useState('');
+  const [waistCm, setWaistCm] = useState('');
+  const [chestCm, setChestCm] = useState('');
+  const [armCm, setArmCm] = useState('');
+  const [thighCm, setThighCm] = useState('');
+  const [notes, setNotes] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const completedSessions = useMemo(
+    () => sessions.filter((s) => s.status === 'completed'),
+    [sessions]
+  );
+  const completedSessionIds = useMemo(
+    () => new Set(completedSessions.map((s) => s.id)),
+    [completedSessions]
+  );
+
+  // Filter cutoff
+  const cutoffDate = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - (rangeFilter === 'weekly' ? 7 : 30));
+    return getLocalDateString(d);
+  }, [rangeFilter]);
+
+  const weightChartData = useMemo(() => {
+    return measurements
+      .filter((m) => m.weightKg !== null && m.date >= cutoffDate)
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((m) => ({
+        date: formatShortDate(m.date),
+        weight: m.weightKg as number,
+      }));
+  }, [measurements, cutoffDate]);
+
+  const exerciseChartData = useMemo(() => {
+    const bySession = new Map<string, number>();
+    for (const log of setLogs) {
+      if (
+        log.exerciseId === chartExerciseId &&
+        log.completed &&
+        completedSessionIds.has(log.sessionId)
+      ) {
+        const cur = bySession.get(log.sessionId) ?? 0;
+        if (log.completedValue > cur) bySession.set(log.sessionId, log.completedValue);
+      }
+    }
+    return completedSessions
+      .filter((s) => bySession.has(s.id) && s.date >= cutoffDate)
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((s) => ({
+        date: formatShortDate(s.date),
+        best: bySession.get(s.id) ?? 0,
+      }));
+  }, [completedSessions, setLogs, completedSessionIds, chartExerciseId, cutoffDate]);
+
+  // Weekly workout completion bar chart (last 6 weeks)
+  const weeklyBars = useMemo(() => {
+    const weeks: { label: string; strength: number; cardio: number }[] = [];
+    const today = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const ref = new Date(today);
+      ref.setDate(today.getDate() - i * 7);
+      const dates = getWeekDates(getLocalDateString(ref));
+      const set = new Set(dates);
+      const strength = completedSessions.filter(
+        (s) => set.has(s.date) && s.type === 'strength'
+      ).length;
+      const cardio = completedSessions.filter(
+        (s) => set.has(s.date) && s.type === 'cardio'
+      ).length;
+      weeks.push({
+        label: formatShortDate(dates[0]),
+        strength,
+        cardio,
+      });
+    }
+    return weeks;
+  }, [completedSessions]);
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2.5 * 1024 * 1024) {
+      setFormError('Please keep optional progress photos under 2.5 MB for local storage.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPhotoDataUrl(reader.result);
+        setFormError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveMeasurement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const parsedWeight = weightKg ? Number(weightKg) : null;
+    const parsedWaist = waistCm ? Number(waistCm) : null;
+    const parsedChest = chestCm ? Number(chestCm) : null;
+    const parsedArm = armCm ? Number(armCm) : null;
+    const parsedThigh = thighCm ? Number(thighCm) : null;
+
+    if (
+      parsedWeight === null &&
+      parsedWaist === null &&
+      parsedChest === null &&
+      parsedArm === null &&
+      parsedThigh === null &&
+      !photoDataUrl
+    ) {
+      setFormError('Enter at least one measurement or optional photo before saving.');
+      return;
+    }
+
+    if (parsedWeight !== null && (parsedWeight < 25 || parsedWeight > 250)) {
+      setFormError('Please enter a realistic bodyweight between 25 and 250 kg.');
+      return;
+    }
+
+    const record: BodyMeasurement = {
+      id: `bm-${Date.now()}`,
+      date,
+      weightKg: parsedWeight,
+      waistCm: parsedWaist,
+      chestCm: parsedChest,
+      armCm: parsedArm,
+      thighCm: parsedThigh,
+      photoDataUrl,
+      notes: notes.trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    await db.bodyMeasurements.put(record);
+    if (parsedWeight !== null) {
+      await db.profile.update('default', {
+        weightKg: parsedWeight,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    setWeightKg('');
+    setWaistCm('');
+    setChestCm('');
+    setArmCm('');
+    setThighCm('');
+    setNotes('');
+    setPhotoDataUrl(null);
+  };
+
+  const handleDeleteMeasurement = async (id: string) => {
+    await db.bodyMeasurements.delete(id);
+  };
+
+  if (!profile) return null;
+
+  const latestWeight =
+    measurements.find((m) => m.weightKg !== null)?.weightKg ?? profile.weightKg;
+  const bmi = calculateBmi(profile.heightCm, latestWeight);
+
+  return (
+    <div className="space-y-7 panel-enter">
+      <SectionHeader
+        title="Progress Tracker"
+        subtitle="Track real strength personal records, bodyweight and optional measurements, and workout history. All charts use your actual saved logs."
+        action={
+          <div className="inline-flex rounded-xl bg-[#181A1E] border border-[#272B33] p-1">
+            <button
+              type="button"
+              onClick={() => setRangeFilter('weekly')}
+              className={`pressable px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                rangeFilter === 'weekly'
+                  ? 'bg-[#A3E635] text-[#111214]'
+                  : 'text-[#9CA3AF]'
+              }`}
+            >
+              7 Days
+            </button>
+            <button
+              type="button"
+              onClick={() => setRangeFilter('monthly')}
+              className={`pressable px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                rangeFilter === 'monthly'
+                  ? 'bg-[#A3E635] text-[#111214]'
+                  : 'text-[#9CA3AF]'
+              }`}
+            >
+              30 Days
+            </button>
+          </div>
+        }
+      />
+
+      {/* Strength Personal Records */}
+      <section className="space-y-3">
+        <h2 className="text-base font-bold text-[#F3F4F6]">Strength Personal Records</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {TRACKED_EXERCISES.map((item) => {
+            const pr = getExercisePersonalRecord(item.id, setLogs, completedSessionIds);
+            const isPullupWithoutBar =
+              item.id === 'pull-ups' &&
+              !profile.availableEquipment.includes('pull_up_bar');
+            return (
+              <StatTile
+                key={item.id}
+                label={item.label}
+                value={
+                  pr !== null
+                    ? `${pr} ${item.unit}`
+                    : isPullupWithoutBar
+                      ? 'No bar'
+                      : '—'
+                }
+                sublabel={
+                  pr !== null
+                    ? 'Best logged set'
+                    : isPullupWithoutBar
+                      ? 'Add bar in Settings'
+                      : 'Not logged yet'
+                }
+                accent={pr !== null}
+              />
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Charts Grid */}
+      <div className="grid lg:grid-cols-2 gap-5">
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#A3E635]" />
+                Exercise Progression
+              </h3>
+              <p className="text-xs text-[#9CA3AF]">Best set per completed session</p>
+            </div>
+            <select
+              aria-label="Select exercise for progression chart"
+              value={chartExerciseId}
+              onChange={(e) => setChartExerciseId(e.target.value)}
+              className="rounded-lg bg-[#14161A] border border-[#272B33] px-2.5 py-1.5 text-xs text-[#F3F4F6] focus:outline-none focus:border-[#A3E635]"
+            >
+              {TRACKED_EXERCISES.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {exerciseChartData.length >= 2 ? (
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={exerciseChartData}>
+                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
+                  <YAxis stroke="#6B7280" fontSize={11} tickLine={false} width={34} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#181A1E',
+                      border: '1px solid #2D323D',
+                      borderRadius: '10px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="best"
+                    name="Best Set"
+                    stroke="#A3E635"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#A3E635' }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState
+              icon={<TrendingUp className="w-5 h-5" />}
+              title="Need 2+ logged sessions"
+              description="Complete at least two sessions with this exercise in the selected timeframe to plot its real progression curve."
+            />
+          )}
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+                <Scale className="w-4 h-4 text-[#A3E635]" />
+                Bodyweight Trend
+              </h3>
+              <p className="text-xs text-[#9CA3AF]">
+                Current: {formatWeight(latestWeight, profile.unitSystem)} · Informational BMI {bmi.value}
+              </p>
+            </div>
+          </div>
+
+          {weightChartData.length >= 2 ? (
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={weightChartData}>
+                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
+                  <YAxis
+                    stroke="#6B7280"
+                    fontSize={11}
+                    tickLine={false}
+                    domain={['dataMin - 1', 'dataMax + 1']}
+                    width={36}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#181A1E',
+                      border: '1px solid #2D323D',
+                      borderRadius: '10px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="weight"
+                    name="Weight (kg)"
+                    stroke="#A3E635"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#A3E635' }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Scale className="w-5 h-5" />}
+              title="Record weigh-ins to view trend"
+              description="Use the Body Measurements form below to record your weight. BMI is shown for reference only—never as a sole indicator of fitness."
+            />
+          )}
+        </Card>
+      </div>
+
+      {/* Weekly Completion Bar Chart */}
+      <Card>
+        <div className="mb-4">
+          <h3 className="text-base font-bold text-[#F3F4F6]">Weekly Workout Completion (Last 6 Weeks)</h3>
+          <p className="text-xs text-[#9CA3AF]">
+            Completed strength and cardio sessions grouped by week
+          </p>
+        </div>
+        <div className="h-52 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weeklyBars}>
+              <XAxis dataKey="label" stroke="#6B7280" fontSize={11} tickLine={false} />
+              <YAxis stroke="#6B7280" fontSize={11} tickLine={false} allowDecimals={false} width={28} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#181A1E',
+                  border: '1px solid #2D323D',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                }}
+              />
+              <Bar dataKey="strength" name="Strength" fill="#A3E635" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="cardio" name="Cardio" fill="#38BDF8" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+
+      {/* Body Measurement Entry + Log */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        <Card className="lg:col-span-5">
+          <h3 className="text-base font-bold text-[#F3F4F6] mb-1">
+            Log Body Measurements
+          </h3>
+          <p className="text-xs text-[#9CA3AF] mb-4">
+            All fields are optional. Progress photos stay strictly on your device and are never required.
+          </p>
+
+          <form onSubmit={handleSaveMeasurement} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Date</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Weight (kg)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="55.0"
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Waist (cm)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={waistCm}
+                  onChange={(e) => setWaistCm(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Chest (cm)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={chestCm}
+                  onChange={(e) => setChestCm(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Arm (cm)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={armCm}
+                  onChange={(e) => setArmCm(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#9CA3AF] mb-1">Thigh (cm)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={thighCm}
+                  onChange={(e) => setThighCm(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-[#9CA3AF] mb-1">Notes</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Morning weigh-in, fasted..."
+                className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <label className="pressable inline-flex items-center gap-1.5 text-xs font-medium text-[#9CA3AF] hover:text-[#F3F4F6] cursor-pointer px-3 py-2 rounded-xl bg-[#14161A] border border-[#272B33]">
+                <Camera className="w-4 h-4 text-[#A3E635]" />
+                {photoDataUrl ? 'Photo Attached' : 'Optional Photo'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="pressable inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm px-4 py-2.5"
+              >
+                <Plus className="w-4 h-4" /> Save Entry
+              </button>
+            </div>
+
+            {formError && <p className="text-xs text-rose-400">{formError}</p>}
+          </form>
+        </Card>
+
+        <Card className="lg:col-span-7">
+          <h3 className="text-base font-bold text-[#F3F4F6] mb-3">
+            Saved Body Measurements ({measurements.length})
+          </h3>
+          {measurements.length === 0 ? (
+            <EmptyState
+              icon={<Scale className="w-5 h-5" />}
+              title="No measurements recorded yet"
+              description="Your initial profile weight is 55 kg. Add entries whenever you want to track bodyweight or circumference changes."
+            />
+          ) : (
+            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              {measurements.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-[#F3F4F6]">
+                        {formatShortDate(m.date)}
+                      </span>
+                      {m.weightKg !== null && (
+                        <Badge tone="lime">
+                          {formatWeight(m.weightKg, profile.unitSystem)}
+                        </Badge>
+                      )}
+                      {m.waistCm !== null && <Badge>Waist {m.waistCm} cm</Badge>}
+                      {m.chestCm !== null && <Badge>Chest {m.chestCm} cm</Badge>}
+                      {m.armCm !== null && <Badge>Arm {m.armCm} cm</Badge>}
+                      {m.thighCm !== null && <Badge>Thigh {m.thighCm} cm</Badge>}
+                    </div>
+                    {m.notes && <p className="text-xs text-[#9CA3AF]">{m.notes}</p>}
+                    {m.photoDataUrl && (
+                      <img
+                        src={m.photoDataUrl}
+                        alt={`Progress photo from ${m.date}`}
+                        className="mt-2 h-24 w-24 object-cover rounded-lg border border-[#2A2E37]"
+                      />
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteMeasurement(m.id)}
+                    aria-label="Delete measurement"
+                    className="pressable p-1.5 rounded-lg text-[#6B7280] hover:text-rose-400"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Workout History */}
+      <Card>
+        <h3 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2 mb-4">
+          <History className="w-4 h-4 text-[#A3E635]" />
+          Workout History ({completedSessions.length})
+        </h3>
+
+        {completedSessions.length === 0 ? (
+          <EmptyState
+            icon={<History className="w-5 h-5" />}
+            title="No completed workouts yet"
+            description="Complete your first Workout A, Workout B, or Cardio session and it will appear here with full set-by-set details."
+          />
+        ) : (
+          <div className="space-y-2.5">
+            {completedSessions.map((sess) => {
+              const sessLogs = setLogs.filter((l) => l.sessionId === sess.id && l.completed);
+              const isOpen = expandedSessionId === sess.id;
+              return (
+                <div
+                  key={sess.id}
+                  className="rounded-xl bg-[#14161A] border border-[#242830] overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setExpandedSessionId(isOpen ? null : sess.id)}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#1A1D23]"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[#F3F4F6]">
+                          {sess.templateName}
+                        </span>
+                        <Badge tone={sess.type === 'strength' ? 'lime' : 'sky'}>
+                          {sess.type}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-[#9CA3AF] mt-0.5">
+                        {formatShortDate(sess.date)} · {formatDuration(sess.durationSeconds)} ·{' '}
+                        {sessLogs.length} completed sets
+                      </p>
+                    </div>
+                    {isOpen ? (
+                      <ChevronUp className="w-4 h-4 text-[#9CA3AF]" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#9CA3AF]" />
+                    )}
+                  </button>
+
+                  {isOpen && (
+                    <div className="px-4 pb-4 pt-2 border-t border-[#242830] space-y-2">
+                      {sess.notes && (
+                        <p className="text-xs text-[#D1D5DB] italic">&ldquo;{sess.notes}&rdquo;</p>
+                      )}
+                      {sessLogs.length > 0 ? (
+                        <div className="grid sm:grid-cols-2 gap-2">
+                          {sessLogs.map((l) => (
+                            <div
+                              key={l.id}
+                              className="text-xs rounded-lg bg-[#181B20] border border-[#262A34] px-3 py-2 flex justify-between"
+                            >
+                              <span className="text-[#E5E7EB]">
+                                {EXERCISE_MAP[l.exerciseId]?.name ?? l.exerciseId} · Set #{l.setNumber}
+                              </span>
+                              <span className="font-mono text-[#BEF264]">
+                                {l.completedValue} {l.rir !== null ? `(RIR ${l.rir})` : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#9CA3AF]">No individual sets recorded.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+};
