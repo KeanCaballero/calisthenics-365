@@ -20,6 +20,7 @@ import { calculateBmi, calculateProteinTarget } from '../services/metrics';
 import type { BackupPayload, EquipmentItem, ExperienceLevel } from '../types';
 import { formatShortDate } from '../utils/dates';
 import { CloudSyncCard } from '../components/CloudSyncCard';
+import { HoldToConfirmButton, SquashToggle } from '../components/MicroInteractions';
 import { useToast } from '../components/ToastProvider';
 import {
   Badge,
@@ -336,30 +337,15 @@ export const SettingsPage: React.FC = () => {
                 Adding equipment automatically updates compatible workouts and substitutions.
               </p>
               <div className="mt-3 space-y-2">
-                {EQUIPMENT_OPTIONS.map((opt) => {
-                  const checked = equipment.includes(opt.id);
-                  return (
-                    <label
-                      key={opt.id}
-                      className={`flex items-start gap-2.5 rounded-xl p-2.5 border cursor-pointer ${
-                        checked
-                          ? 'bg-[#A3E635]/10 border-[#A3E635]/40'
-                          : 'bg-[#101216] border-[#212630]'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleEquipment(opt.id)}
-                        className="accent-[#A3E635] mt-0.5 w-4 h-4"
-                      />
-                      <div>
-                        <p className="text-xs font-semibold text-[#F3F4F6]">{opt.label}</p>
-                        <p className="text-[11px] text-[#9CA3AF]">{opt.impact}</p>
-                      </div>
-                    </label>
-                  );
-                })}
+                {EQUIPMENT_OPTIONS.map((opt) => (
+                  <SquashToggle
+                    key={opt.id}
+                    checked={equipment.includes(opt.id)}
+                    onChange={() => toggleEquipment(opt.id)}
+                    label={opt.label}
+                    description={opt.impact}
+                  />
+                ))}
               </div>
             </div>
 
@@ -426,15 +412,11 @@ export const SettingsPage: React.FC = () => {
               <option value="oled">Deep OLED Black</option>
             </select>
           </div>
-          <label className="flex items-center gap-2 text-xs text-[#D1D5DB] min-h-[44px] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={notificationsEnabled}
-              onChange={(e) => setNotificationsEnabled(e.target.checked)}
-              className="accent-[#A3E635] w-4 h-4"
-            />
-            Local workout reminders
-          </label>
+          <SquashToggle
+            checked={notificationsEnabled}
+            onChange={setNotificationsEnabled}
+            label="Local workout reminders"
+          />
         </Card>
 
         <div className="flex justify-end">
@@ -585,13 +567,12 @@ export const SettingsPage: React.FC = () => {
               >
                 Merge (Safe)
               </button>
-              <button
-                type="button"
-                onClick={() => handleConfirmImport('replace')}
-                className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold text-sm"
-              >
-                Replace All Data
-              </button>
+              <HoldToConfirmButton
+                label="Hold to Replace All"
+                holdingLabel="Replacing Data..."
+                onConfirm={() => handleConfirmImport('replace')}
+                tone="rose"
+              />
             </div>
           </div>
         )}

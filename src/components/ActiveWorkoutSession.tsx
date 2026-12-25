@@ -41,6 +41,13 @@ import { playRestCompleteChime, triggerHaptic } from '../utils/audio';
 import { formatDuration, getLocalDateString } from '../utils/dates';
 import { ExerciseDetailModal } from './ExerciseDetailModal';
 import { ExerciseIllustration } from './ExerciseIllustration';
+import {
+  BlurIconSwap,
+  HoldToConfirmButton,
+  NumberPop,
+  OriginMenuSelect,
+  PulseConfirmButton,
+} from './MicroInteractions';
 import { useToast } from './ToastProvider';
 import {
   AnimatedCheckmark,
@@ -98,6 +105,13 @@ export function clearWorkoutDraft(): void {
     // ignore
   }
 }
+
+const EFFORT_OPTIONS = [
+  { value: 'easy', label: 'Easy' },
+  { value: 'moderate', label: 'Moderate' },
+  { value: 'hard', label: 'Hard' },
+  { value: 'max', label: 'Max' },
+];
 
 interface Props {
   template: WorkoutTemplate;
@@ -164,7 +178,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [restRunning, setRestRunning] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
 
-  // Built-in Isometric Hold Stopwatch (for Side Planks, Hollow Hold, L-Sit, Wall Handstand)
+  // Built-in Isometric Hold Stopwatch
   const [holdRunning, setHoldRunning] = useState(false);
   const [holdSeconds, setHoldSeconds] = useState(0);
 
@@ -224,7 +238,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     sessionNotes,
   ]);
 
-  // Workout elapsed clock
   useEffect(() => {
     if (isPaused || phase !== 'active') return;
     const id = window.setInterval(() => {
@@ -233,7 +246,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [isPaused, phase]);
 
-  // Rest countdown timer with audio chime & haptic on 0:00
   useEffect(() => {
     if (!restRunning || restSecondsLeft <= 0) {
       if (restSecondsLeft <= 0 && restRunning) setRestRunning(false);
@@ -254,7 +266,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [restRunning, restSecondsLeft, soundMuted, showToast]);
 
-  // Isometric hold stopwatch
   useEffect(() => {
     if (!holdRunning) return;
     const id = window.setInterval(() => {
@@ -263,7 +274,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [holdRunning]);
 
-  // Reset hold stopwatch when switching exercise
   useEffect(() => {
     setHoldRunning(false);
     setHoldSeconds(0);
@@ -421,6 +431,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
   const handleDiscard = () => {
     clearWorkoutDraft();
+    showToast({ message: 'Workout draft discarded', tone: 'neutral' });
     onCancel();
   };
 
@@ -615,7 +626,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             aria-label={isPaused ? 'Resume workout timer' : 'Pause workout timer'}
             className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
           >
-            {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            <BlurIconSwap stateKey={isPaused ? 'play' : 'pause'}>
+              {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            </BlurIconSwap>
           </button>
           <button
             type="button"
@@ -628,11 +641,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
       </Card>
 
-      {/* Exercise Stepper Bar */}
+      {/* Exercise Stepper Pills */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
           <span>
-            Exercise {currentIndex + 1} of {exercises.length}
+            Exercise {currentIndex + 1} of {exercises.length}{' '}
+            <span className="hidden sm:inline text-[#6B7280]">· Swipe card to switch</span>
           </span>
           <span className="font-mono tabular-nums">
             {completedExercisesCount} / {exercises.length} completed
@@ -734,7 +748,13 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             aria-label={soundMuted ? 'Unmute rest chime' : 'Mute rest chime'}
             className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
           >
-            {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#A3E635]" />}
+            <BlurIconSwap stateKey={soundMuted ? 'muted' : 'sound'}>
+              {soundMuted ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[#A3E635]" />
+              )}
+            </BlurIconSwap>
           </button>
           <button
             type="button"
@@ -750,11 +770,21 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Current Exercise Card with AnimatePresence slide */}
+      {/* Swipeable Current Exercise Card with Animated Biomechanical Demo */}
       <AnimatePresence mode="wait">
         {currentItem && currentExercise && (
           <motion.div
             key={currentItem.exerciseId}
+            drag={reduced ? false : 'x'}
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={0.14}
+            onDragEnd={(_, info) => {
+              if (info.offset.x < -75 || info.velocity.x < -450) {
+                if (currentIndex < exercises.length - 1) setCurrentIndex((i) => i + 1);
+              } else if (info.offset.x > 75 || info.velocity.x > 450) {
+                if (currentIndex > 0) setCurrentIndex((i) => i - 1);
+              }
+            }}
             initial={reduced ? { opacity: 0 } : { opacity: 0, x: motionTokens.distance.sm }}
             animate={{ opacity: 1, x: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, x: -motionTokens.distance.sm }}
@@ -768,7 +798,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 <div className="md:col-span-5">
                   <ExerciseIllustration
                     kind={currentExercise.illustrationKey}
-                    className="w-full h-44"
+                    exerciseName={currentExercise.name}
+                    interactive
+                    className="w-full h-52"
                   />
                 </div>
 
@@ -841,7 +873,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       Isometric Hold Stopwatch
                     </p>
                     <p className="text-3xl font-bold font-display tabular-nums text-[#F3F4F6]">
-                      {holdSeconds}s
+                      <NumberPop value={`${holdSeconds}s`} />
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -892,12 +924,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   </button>
                 </div>
               ) : (
-                /* Sweaty-Thumb Mobile-First Set Stepper Cards */
+                /* Tactile Set Cards: Number Pop-in, Gliding RIR Pill, Origin-Aware Effort Menu, Pulse-to-Confirm Check */
                 <div className="space-y-3">
                   {currentSets.map((set) => (
                     <div
                       key={set.setNumber}
-                      className={`rounded-2xl border p-3.5 transition-colors ${
+                      className={`rounded-2xl border p-3.5 transition-colors duration-200 ${
                         set.completed
                           ? 'bg-[#A3E635]/8 border-[#A3E635]/35'
                           : 'bg-[#101216] border-[#222731]'
@@ -910,7 +942,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                               #{set.setNumber}
                             </span>
 
-                            {/* 44px +/- Value Stepper */}
+                            {/* 44px +/- Value Stepper with Number Pop-In */}
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -924,21 +956,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
-                              <div className="w-14 text-center">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={300}
-                                  aria-label={`Set ${set.setNumber} ${unitLabel}`}
+                              <div className="w-16 text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-1.5">
+                                <NumberPop
                                   value={set.completedValue}
-                                  onChange={(e) =>
-                                    updateSet(currentItem.exerciseId, set.setNumber, {
-                                      completedValue: Math.max(0, Number(e.target.value) || 0),
-                                    })
-                                  }
-                                  className="no-spinner w-full text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-2 font-mono text-base font-bold tabular-nums text-[#F3F4F6]"
+                                  className="font-mono text-base font-bold text-[#F3F4F6] justify-center"
                                 />
-                                <span className="text-[10px] text-[#9CA3AF] uppercase block mt-0.5">
+                                <span className="text-[9px] text-[#9CA3AF] uppercase block leading-none mt-0.5">
                                   {unitLabel}
                                 </span>
                               </div>
@@ -957,11 +980,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                             </div>
                           </div>
 
-                          {/* Mobile primary complete button aligned cleanly on row 1 */}
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: motionTokens.scale.press }}
-                            transition={springs.snappy}
+                          {/* Mobile Pulse-to-Confirm Checkmark on Row 1 */}
+                          <PulseConfirmButton
+                            active={set.completed}
+                            ariaLabel={`Mark set ${set.setNumber} completed`}
                             onClick={() =>
                               toggleSetCompleted(
                                 currentItem.exerciseId,
@@ -969,61 +991,64 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                 currentItem.restSeconds
                               )
                             }
-                            aria-label={`Mark set ${set.setNumber} completed`}
-                            className={`sm:hidden cursor-pointer shrink-0 w-12 h-12 rounded-xl flex items-center justify-center border ${
+                            className={`sm:hidden shrink-0 w-12 h-12 rounded-xl flex items-center justify-center border ${
                               set.completed
                                 ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
                                 : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
                             }`}
                           >
                             <Check className="w-5 h-5 stroke-[2.5]" />
-                          </motion.button>
+                          </PulseConfirmButton>
                         </div>
 
-                        {/* RIR + Effort + Desktop Complete Toggle */}
+                        {/* Gliding RIR Pills + Origin-Aware Effort Menu + Desktop Pulse Check */}
                         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                           <div className="flex items-center gap-1 rounded-xl bg-[#15181D] border border-[#262B35] px-2 py-1">
                             <span className="text-[10px] font-semibold text-[#9CA3AF] mr-0.5">
                               RIR
                             </span>
-                            {[0, 1, 2, 3].map((r) => (
-                              <button
-                                key={r}
-                                type="button"
-                                onClick={() =>
-                                  updateSet(currentItem.exerciseId, set.setNumber, { rir: r })
-                                }
-                                className={`pressable w-7 h-8 rounded-lg text-xs font-mono font-semibold ${
-                                  set.rir === r
-                                    ? 'bg-[#A3E635] text-[#0E1013]'
-                                    : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
-                                }`}
-                              >
-                                {r === 3 ? '3+' : r}
-                              </button>
-                            ))}
+                            {[0, 1, 2, 3].map((r) => {
+                              const activeRir = set.rir === r;
+                              return (
+                                <button
+                                  key={r}
+                                  type="button"
+                                  onClick={() =>
+                                    updateSet(currentItem.exerciseId, set.setNumber, { rir: r })
+                                  }
+                                  className={`pressable relative w-7 h-8 rounded-lg text-xs font-mono font-semibold ${
+                                    activeRir
+                                      ? 'text-[#0E1013]'
+                                      : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                                  }`}
+                                >
+                                  {activeRir && (
+                                    <motion.span
+                                      layoutId={`rir-pill-${currentItem.exerciseId}-${set.setNumber}`}
+                                      transition={springs.snappy}
+                                      className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                                    />
+                                  )}
+                                  <span className="relative z-10">{r === 3 ? '3+' : r}</span>
+                                </button>
+                              );
+                            })}
                           </div>
 
-                          <select
-                            aria-label={`Set ${set.setNumber} effort`}
+                          <OriginMenuSelect
+                            ariaLabel={`Set ${set.setNumber} effort`}
                             value={set.difficulty}
-                            onChange={(e) =>
+                            options={EFFORT_OPTIONS}
+                            onChange={(val) =>
                               updateSet(currentItem.exerciseId, set.setNumber, {
-                                difficulty: e.target.value as DraftSet['difficulty'],
+                                difficulty: val as DraftSet['difficulty'],
                               })
                             }
-                            className="h-11 rounded-xl bg-[#15181D] border border-[#262B35] px-3 text-xs text-[#F3F4F6]"
-                          >
-                            <option value="easy">Easy</option>
-                            <option value="moderate">Moderate</option>
-                            <option value="hard">Hard</option>
-                            <option value="max">Max</option>
-                          </select>
+                          />
 
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: motionTokens.scale.press }}
-                            transition={springs.snappy}
+                          <PulseConfirmButton
+                            active={set.completed}
+                            ariaLabel={`Mark set ${set.setNumber} completed desktop`}
                             onClick={() =>
                               toggleSetCompleted(
                                 currentItem.exerciseId,
@@ -1031,15 +1056,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                 currentItem.restSeconds
                               )
                             }
-                            aria-label={`Mark set ${set.setNumber} completed desktop`}
-                            className={`hidden sm:flex cursor-pointer shrink-0 w-12 h-12 rounded-xl items-center justify-center border ${
+                            className={`hidden sm:flex shrink-0 w-12 h-12 rounded-xl items-center justify-center border ${
                               set.completed
                                 ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
                                 : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
                             }`}
                           >
                             <Check className="w-5 h-5 stroke-[2.5]" />
-                          </motion.button>
+                          </PulseConfirmButton>
                         </div>
                       </div>
                     </div>
@@ -1055,7 +1079,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Exercise Navigation */}
+              {/* Exercise Navigation with Button-to-Progress Finish */}
               <div className="flex items-center justify-between pt-3 border-t border-[#222731]">
                 <button
                   type="button"
@@ -1081,8 +1105,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                     onClick={handleCompleteWorkout}
                     className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-6 py-2.5 text-sm font-semibold text-[#0E1013]"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    {saving ? 'Saving...' : 'Finish & Save Workout'}
+                    <BlurIconSwap stateKey={saving ? 'saving' : 'ready'}>
+                      <CheckCircle2 className="w-4 h-4" />
+                    </BlurIconSwap>
+                    {saving ? 'Saving Session...' : 'Finish & Save Workout'}
                   </button>
                 )}
               </div>
@@ -1224,7 +1250,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         open={showStopConfirm}
         onClose={() => setShowStopConfirm(false)}
         title="End Workout Early?"
-        subtitle="You can save your completed sets now or discard this session."
+        subtitle="Save your completed sets now, or hold to discard this draft safely."
       >
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button
@@ -1232,15 +1258,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             onClick={() => setShowStopConfirm(false)}
             className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
           >
-            Continue Training
+            Continue
           </button>
-          <button
-            type="button"
-            onClick={handleDiscard}
-            className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/25 text-sm font-medium"
-          >
-            Discard Draft
-          </button>
+          <HoldToConfirmButton
+            label="Hold to Discard"
+            holdingLabel="Discarding..."
+            onConfirm={handleDiscard}
+            tone="rose"
+          />
           <button
             type="button"
             onClick={() => {
@@ -1249,7 +1274,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             }}
             className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
           >
-            Save Progress &amp; Finish
+            Save &amp; Finish
           </button>
         </div>
       </Modal>

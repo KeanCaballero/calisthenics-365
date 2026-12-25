@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Droplets,
@@ -11,9 +12,11 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useRecoveryLogs } from '../hooks/useAppData';
+import { springs } from '../lib/motionTokens';
 import { calculateReadinessScore } from '../services/metrics';
 import type { RecoveryLog, RecoveryStatus } from '../types';
 import { formatShortDate, getLocalDateString } from '../utils/dates';
+import { AnimatedCheckbox } from '../components/MicroInteractions';
 import { useToast } from '../components/ToastProvider';
 import {
   Badge,
@@ -84,6 +87,7 @@ export const RecoveryPage: React.FC = () => {
   const [markedRecoveryDay, setMarkedRecoveryDay] = useState(false);
   const [sharpPainReported, setSharpPainReported] = useState(false);
   const [notes, setNotes] = useState('');
+  const [heartPulse, setHeartPulse] = useState(0);
 
   const liveGuidance = getRecoverySuggestion({
     sleepHours,
@@ -127,6 +131,7 @@ export const RecoveryPage: React.FC = () => {
     };
 
     await db.recoveryLogs.put(entry);
+    setHeartPulse((p) => p + 1);
 
     if (markedRecoveryDay) {
       await db.scheduleOverrides.put({
@@ -170,7 +175,15 @@ export const RecoveryPage: React.FC = () => {
         <Card className="lg:col-span-7 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
-              <HeartPulse className="w-4 h-4 text-[#A3E635]" />
+              <motion.span
+                key={heartPulse}
+                initial={{ scale: 1 }}
+                animate={heartPulse > 0 ? { scale: [1, 1.38, 0.9, 1.15, 1] } : { scale: 1 }}
+                transition={springs.bouncy}
+                className="inline-flex"
+              >
+                <HeartPulse className="w-5 h-5 text-[#A3E635]" />
+              </motion.span>
               Daily Recovery Check-In
             </h2>
             <input
@@ -322,37 +335,24 @@ export const RecoveryPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Checkboxes */}
-            <div className="space-y-2.5 pt-1">
-              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer min-h-[34px]">
-                <input
-                  type="checkbox"
-                  checked={mobilityCompleted}
-                  onChange={(e) => setMobilityCompleted(e.target.checked)}
-                  className="accent-[#A3E635] w-4 h-4"
-                />
-                Completed light walking or gentle mobility today
-              </label>
-
-              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer min-h-[34px]">
-                <input
-                  type="checkbox"
-                  checked={markedRecoveryDay}
-                  onChange={(e) => setMarkedRecoveryDay(e.target.checked)}
-                  className="accent-[#A3E635] w-4 h-4"
-                />
-                Mark {formatShortDate(date)} as a Recovery Day instead of a workout
-              </label>
-
-              <label className="flex items-center gap-2.5 text-xs text-rose-300 cursor-pointer min-h-[34px]">
-                <input
-                  type="checkbox"
-                  checked={sharpPainReported}
-                  onChange={(e) => setSharpPainReported(e.target.checked)}
-                  className="accent-rose-400 w-4 h-4"
-                />
-                I am experiencing sharp joint pain or unusual symptoms today
-              </label>
+            {/* Animated SVG Checkboxes */}
+            <div className="space-y-1 pt-1">
+              <AnimatedCheckbox
+                checked={mobilityCompleted}
+                onChange={setMobilityCompleted}
+                label="Completed light walking or gentle mobility today"
+              />
+              <AnimatedCheckbox
+                checked={markedRecoveryDay}
+                onChange={setMarkedRecoveryDay}
+                label={`Mark ${formatShortDate(date)} as a Recovery Day instead of a workout`}
+              />
+              <AnimatedCheckbox
+                checked={sharpPainReported}
+                onChange={setSharpPainReported}
+                tone="rose"
+                label="I am experiencing sharp joint pain or unusual symptoms today"
+              />
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3">

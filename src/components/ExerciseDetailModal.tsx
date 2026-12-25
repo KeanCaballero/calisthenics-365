@@ -31,7 +31,12 @@ export const ExerciseDetailModal: React.FC<Props> = ({
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-5">
-        <ExerciseIllustration kind={exercise.illustrationKey} className="w-full h-40" />
+        <ExerciseIllustration
+          kind={exercise.illustrationKey}
+          exerciseName={exercise.name}
+          interactive
+          className="w-full h-52"
+        />
 
         <div className="flex flex-wrap gap-2">
           {exercise.primaryMuscles.map((m) => (

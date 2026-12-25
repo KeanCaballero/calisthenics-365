@@ -1,221 +1,749 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { ExternalLink, Pause, Play } from 'lucide-react';
 import type { IllustrationKey } from '../types';
 
 interface Props {
   kind: IllustrationKey;
+  exerciseName?: string;
   className?: string;
+  interactive?: boolean;
 }
 
+const TEMPO_CUES: Record<IllustrationKey, { label: string; phases: string[]; cycleSec: number }> = {
+  pushup: { label: '2s DOWN · 1s PAUSE · 1s PRESS', phases: ['Lowering chest', 'Hold above floor', 'Press to lockout'], cycleSec: 3.4 },
+  squat: { label: '2s DESCEND · 1s DEPTH · 1s DRIVE', phases: ['Hips back & down', 'Parallel depth', 'Drive through heels'], cycleSec: 3.4 },
+  snow_angel: { label: 'SLOW SCAPULAR SWEEP', phases: ['Overhead reach', 'Wide arc sweep', 'Squeeze blades'], cycleSec: 3.8 },
+  glute_bridge: { label: '1s DRIVE · 1s SQUEEZE · 2s LOWER', phases: ['Drive through heels', 'Glute squeeze', 'Controlled lower'], cycleSec: 3.2 },
+  dead_bug: { label: 'ALTERNATE OPPOSITE LIMBS', phases: ['Extend R leg + L arm', 'Return & brace', 'Extend L leg + R arm'], cycleSec: 4.0 },
+  pike_pushup: { label: 'HEAD FORWARD OF HANDS', phases: ['Lower crown forward', 'Bottom control', 'Press vertically'], cycleSec: 3.4 },
+  lunge: { label: 'STEP BACK · DROP KNEE · DRIVE', phases: ['Step back & drop', '90° knee bend', 'Drive front heel'], cycleSec: 3.4 },
+  bicep_curl: { label: 'CONTROLLED SELF-RESISTANCE', phases: ['Curl against pressure', 'Peak squeeze', 'Slow eccentric'], cycleSec: 3.2 },
+  hip_hinge: { label: 'FLAT BACK · LEVEL HIPS', phases: ['Hinge hips back', 'Hamstring stretch', 'Drive hips tall'], cycleSec: 3.6 },
+  side_plank: { label: 'ISOMETRIC BRACE · BREATHE', phases: ['Pack shoulder', 'Hold straight line', 'Steady breathing'], cycleSec: 3.2 },
+  ytw_raise: { label: 'Y → T → W SCAPULAR CYCLE', phases: ['Y Overhead Lift', 'T Lateral Squeeze', 'W External Rotation'], cycleSec: 4.2 },
+  pullup: { label: 'DEAD HANG → CHIN OVER BAR', phases: ['Depress blades & pull', 'Chin over bar', 'Controlled lower'], cycleSec: 3.4 },
+  hollow_hold: { label: 'LUMBAR PRESSED TO FLOOR', phases: ['Flatten lower back', 'Active hollow brace', 'Controlled breaths'], cycleSec: 3.2 },
+  l_sit: { label: 'DEPRESS SHOULDERS · LOCK ARMS', phases: ['Push down hard', 'Hold tucked lift', 'Locked elbows'], cycleSec: 3.2 },
+  handstand: { label: 'STACK WRISTS · SHOULDERS · HIPS', phases: ['Push tall', 'Hollow core line', 'Controlled balance'], cycleSec: 3.4 },
+  cardio: { label: 'BRISK CONVERSATIONAL PACE', phases: ['Purposeful stride', 'Arm swing cadence', 'Steady nasal breath'], cycleSec: 1.8 },
+  mobility: { label: 'SLOW CONTROLLED FLOW', phases: ['Inhale open', 'Smooth transition', 'Exhale deepen'], cycleSec: 3.8 },
+  calf_raise: { label: '1s RISE · 1s PEAK · 2s LOWER', phases: ['Rise onto toes', 'Peak contraction', 'Slow 2s lower'], cycleSec: 3.0 },
+};
+
 /**
- * Local vector biomechanical form illustrations.
- * Zero external dependencies, zero broken URLs, crisp on dark charcoal surfaces.
+ * Live 60fps animated biomechanical SVG exercise demonstrator.
+ * - Zero broken images, works 100% offline in PWA mode.
+ * - Pauses automatically when tab is hidden (motion-advanced Rule 2) or user prefers reduced motion.
+ * - Includes interactive Play/Pause, 0.5x slow-motion toggle, live tempo cue, and optional YouTube form video link.
  */
-export const ExerciseIllustration: React.FC<Props> = ({ kind, className = 'w-full h-36' }) => {
-  const renderPose = () => {
+export const ExerciseIllustration: React.FC<Props> = ({
+  kind,
+  exerciseName,
+  className = 'w-full h-44',
+  interactive = false,
+}) => {
+  const reduced = useReducedMotion();
+  const [playing, setPlaying] = useState(!reduced);
+  const [slowMo, setSlowMo] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
+  const [phaseIdx, setPhaseIdx] = useState(0);
+
+  const meta = TEMPO_CUES[kind] ?? TEMPO_CUES.pushup;
+  const activeDuration = slowMo ? meta.cycleSec * 1.8 : meta.cycleSec;
+  const isAnimating = playing && !tabHidden && !reduced;
+
+  // Pause infinite animations when tab is hidden (motion-advanced Rule 2)
+  useEffect(() => {
+    const onVisibility = () => setTabHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  // Sync live phase cue readout with animation loop
+  useEffect(() => {
+    if (!isAnimating) return;
+    const stepMs = Math.round((activeDuration * 1000) / meta.phases.length);
+    const id = window.setInterval(() => {
+      setPhaseIdx((i) => (i + 1) % meta.phases.length);
+    }, stepMs);
+    return () => window.clearInterval(id);
+  }, [isAnimating, activeDuration, meta.phases.length]);
+
+  const loopTransition = isAnimating
+    ? {
+        duration: activeDuration,
+        repeat: Infinity,
+        ease: [0.42, 0, 0.58, 1] as const,
+      }
+    : { duration: 0.2 };
+
+  const videoUrl = exerciseName
+    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(
+        `how to do ${exerciseName} proper form calisthenics`
+      )}`
+    : null;
+
+  const renderAnimatedPose = () => {
     switch (kind) {
       case 'pushup':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            {/* Body line */}
-            <line x1="56" y1="68" x2="132" y2="48" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Head */}
-            <circle cx="144" cy="44" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Arms */}
-            <polyline points="126,52 126,72 130,85" fill="none" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Feet */}
-            <line x1="56" y1="68" x2="48" y2="85" stroke="#9CA3AF" strokeWidth="3.5" strokeLinecap="round" />
-            {/* Motion cue */}
-            <path d="M102 32 L102 44 M97 40 L102 45 L107 40" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            {/* Rigid body pivots smoothly from toes (44,86) down toward floor and back up */}
+            <motion.g
+              style={{ transformOrigin: '44px 86px' }}
+              animate={isAnimating ? { rotate: [0, 18, 18, 0] } : { rotate: 0 }}
+              transition={loopTransition}
+            >
+              {/* Torso + legs line */}
+              <line x1="44" y1="84" x2="132" y2="48" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+              {/* Head */}
+              <circle cx="144" cy="43" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+              {/* Shoulder joint cue */}
+              <circle cx="128" cy="50" r="3" fill="#A3E635" />
+            </motion.g>
+            {/* Animated pressing arm bending elbow cleanly on descent */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M128 50 L128 69 L132 87',
+                        'M135 76 L118 76 L132 87',
+                        'M135 76 L118 76 L132 87',
+                        'M128 50 L128 69 L132 87',
+                      ],
+                    }
+                  : { d: 'M128 50 L128 69 L132 87' }
+              }
+              transition={loopTransition}
+            />
+            {/* Motion cue arrow */}
+            <motion.path
+              d="M96 22 L96 36 M91 31 L96 37 L101 31"
+              stroke="#A3E635"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={isAnimating ? { y: [0, 8, 8, 0], opacity: [0.4, 1, 1, 0.4] } : { y: 0, opacity: 0.7 }}
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'squat':
         return (
           <>
-            <line x1="30" y1="88" x2="170" y2="88" stroke="#2F3541" strokeWidth="2" />
-            {/* Head */}
-            <circle cx="96" cy="24" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Torso */}
-            <line x1="94" y1="32" x2="82" y2="58" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Arms forward for balance */}
-            <line x1="92" y1="38" x2="122" y2="42" stroke="#9CA3AF" strokeWidth="3.5" strokeLinecap="round" />
-            {/* Legs */}
-            <polyline points="82,58 112,62 104,87" fill="none" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M62 46 L62 60 M57 55 L62 61 L67 55" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
+            {/* Animated hip/knee/torso squat cycle */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M98 48 L100 69 L100 88',
+                        'M76 66 L112 66 L100 88',
+                        'M76 66 L112 66 L100 88',
+                        'M98 48 L100 69 L100 88',
+                      ],
+                    }
+                  : { d: 'M82 62 L110 64 L100 88' }
+              }
+              transition={loopTransition}
+            />
+            <motion.path
+              fill="none"
+              stroke="#E5E7EB"
+              strokeWidth="4.8"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M98 48 L98 24',
+                        'M76 66 L94 40',
+                        'M76 66 L94 40',
+                        'M98 48 L98 24',
+                      ],
+                    }
+                  : { d: 'M82 62 L95 36' }
+              }
+              transition={loopTransition}
+            />
+            {/* Counterbalance arms */}
+            <motion.path
+              fill="none"
+              stroke="#9CA3AF"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M98 30 L106 48',
+                        'M92 45 L126 45',
+                        'M92 45 L126 45',
+                        'M98 30 L106 48',
+                      ],
+                    }
+                  : { d: 'M93 41 L122 43' }
+              }
+              transition={loopTransition}
+            />
+            <motion.circle
+              r="7.5"
+              fill="#101216"
+              stroke="#E5E7EB"
+              strokeWidth="3"
+              animate={
+                isAnimating
+                  ? { cx: [98, 98, 98, 98], cy: [15, 31, 31, 15] }
+                  : { cx: 96, cy: 27 }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'snow_angel':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            {/* Prone body */}
-            <line x1="48" y1="78" x2="132" y2="78" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            <circle cx="144" cy="76" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Sweeping arc */}
-            <path d="M124 72 Q100 32 76 66" fill="none" stroke="#A3E635" strokeWidth="2.5" strokeDasharray="4 4" />
-            <line x1="124" y1="74" x2="104" y2="46" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" />
+            <line x1="16" y1="86" x2="184" y2="86" stroke="#262C38" strokeWidth="2" />
+            <line x1="44" y1="78" x2="132" y2="78" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            <circle cx="144" cy="76" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <path d="M164 62 Q118 22 66 64" fill="none" stroke="#2E3545" strokeWidth="2" strokeDasharray="4 4" />
+            {/* Sweeping arm arc from overhead to hip */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M126 74 L162 62',
+                        'M126 74 L112 36',
+                        'M126 74 L68 64',
+                        'M126 74 L112 36',
+                        'M126 74 L162 62',
+                      ],
+                    }
+                  : { d: 'M126 74 L106 44' }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'glute_bridge':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="48" cy="79" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Bridge line */}
-            <polyline points="56,82 104,52 132,52 140,85" fill="none" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="104" y1="52" x2="132" y2="52" stroke="#A3E635" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Upward arrow */}
-            <path d="M104 72 L104 60 M99 64 L104 59 L109 64" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <circle cx="44" cy="80" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <motion.path
+              fill="none"
+              stroke="#E5E7EB"
+              strokeWidth="4.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M52 84 L102 82 L134 56 L142 86',
+                        'M52 84 L104 52 L134 52 L142 86',
+                        'M52 84 L104 52 L134 52 L142 86',
+                        'M52 84 L102 82 L134 56 L142 86',
+                      ],
+                    }
+                  : { d: 'M52 84 L104 52 L134 52 L142 86' }
+              }
+              transition={loopTransition}
+            />
+            <motion.circle
+              r="4.5"
+              fill="#A3E635"
+              animate={
+                isAnimating
+                  ? { cx: [102, 104, 104, 102], cy: [82, 52, 52, 82] }
+                  : { cx: 104, cy: 52 }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'dead_bug':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="52" cy="78" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Flat back */}
-            <line x1="60" y1="82" x2="112" y2="82" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Up arm & bent leg */}
-            <line x1="70" y1="80" x2="70" y2="46" stroke="#9CA3AF" strokeWidth="3.5" strokeLinecap="round" />
-            <polyline points="112,82 112,56 134,56" fill="none" stroke="#9CA3AF" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Extended opposite arm & leg */}
-            <line x1="68" y1="80" x2="36" y2="66" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" />
-            <line x1="112" y1="82" x2="156" y2="74" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <circle cx="52" cy="79" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="60" y1="83" x2="112" y2="83" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            {/* Stationary arm & knee */}
+            <line x1="70" y1="81" x2="70" y2="48" stroke="#6B7280" strokeWidth="3.5" strokeLinecap="round" />
+            <polyline points="112,83 112,56 134,56" fill="none" stroke="#6B7280" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+            {/* Animated opposite arm */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? { d: ['M70 81 L70 46', 'M70 81 L34 68', 'M70 81 L34 68', 'M70 81 L70 46'] }
+                  : { d: 'M70 81 L34 68' }
+              }
+              transition={loopTransition}
+            />
+            {/* Animated opposite leg */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M112 83 L112 56 L134 56',
+                        'M112 83 L136 78 L160 74',
+                        'M112 83 L136 78 L160 74',
+                        'M112 83 L112 56 L134 56',
+                      ],
+                    }
+                  : { d: 'M112 83 L136 78 L160 74' }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'pike_pushup':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            {/* Inverted V */}
-            <polyline points="56,85 96,32 130,66 136,85" fill="none" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="122" y1="58" x2="136" y2="85" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" />
-            <circle cx="116" cy="64" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <path d="M116 74 L116 82" stroke="#A3E635" strokeWidth="2" strokeDasharray="2 3" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <motion.path
+              fill="none"
+              stroke="#E5E7EB"
+              strokeWidth="4.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M52 86 L94 28 L128 60',
+                        'M52 86 L98 40 L138 74',
+                        'M52 86 L98 40 L138 74',
+                        'M52 86 L94 28 L128 60',
+                      ],
+                    }
+                  : { d: 'M52 86 L94 28 L128 60' }
+              }
+              transition={loopTransition}
+            />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M124 56 L130 72 L134 87',
+                        'M134 70 L120 74 L134 87',
+                        'M134 70 L120 74 L134 87',
+                        'M124 56 L130 72 L134 87',
+                      ],
+                    }
+                  : { d: 'M124 56 L130 72 L134 87' }
+              }
+              transition={loopTransition}
+            />
+            <motion.circle
+              r="7"
+              fill="#101216"
+              stroke="#E5E7EB"
+              strokeWidth="3"
+              animate={
+                isAnimating
+                  ? { cx: [118, 146, 146, 118], cy: [64, 80, 80, 64] }
+                  : { cx: 118, cy: 64 }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'lunge':
         return (
           <>
-            <line x1="24" y1="88" x2="176" y2="88" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="96" cy="22" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="96" y1="30" x2="96" y2="56" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Front leg */}
-            <polyline points="96,56 128,58 128,87" fill="none" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Back leg */}
-            <polyline points="96,56 72,78 58,87" fill="none" stroke="#9CA3AF" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="20" y1="90" x2="180" y2="90" stroke="#262C38" strokeWidth="2" />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M98 48 L106 68 L112 88',
+                        'M96 62 L128 62 L128 88',
+                        'M96 62 L128 62 L128 88',
+                        'M98 48 L106 68 L112 88',
+                      ],
+                    }
+                  : { d: 'M96 60 L128 62 L128 88' }
+              }
+              transition={loopTransition}
+            />
+            <motion.path
+              fill="none"
+              stroke="#9CA3AF"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M98 48 L92 68 L88 88',
+                        'M96 62 L74 82 L58 88',
+                        'M96 62 L74 82 L58 88',
+                        'M98 48 L92 68 L88 88',
+                      ],
+                    }
+                  : { d: 'M96 60 L74 82 L58 88' }
+              }
+              transition={loopTransition}
+            />
+            <motion.line
+              stroke="#E5E7EB"
+              strokeWidth="4.8"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? { x1: [98, 96, 96, 98], y1: [48, 62, 62, 48], x2: [98, 96, 96, 98], y2: [24, 36, 36, 24] }
+                  : { x1: 96, y1: 60, x2: 96, y2: 34 }
+              }
+              transition={loopTransition}
+            />
+            <motion.circle
+              r="7.5"
+              fill="#101216"
+              stroke="#E5E7EB"
+              strokeWidth="3"
+              animate={
+                isAnimating
+                  ? { cx: [98, 96, 96, 98], cy: [15, 27, 27, 15] }
+                  : { cx: 96, cy: 25 }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'bicep_curl':
         return (
           <>
-            <circle cx="100" cy="22" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="100" y1="30" x2="100" y2="68" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Working arm */}
-            <polyline points="100,40 100,60 124,48" fill="none" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Resisting opposite hand */}
-            <polyline points="100,40 122,42 124,48" fill="none" stroke="#9CA3AF" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M132 54 Q136 44 128 38" fill="none" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="96" cy="22" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="96" y1="30" x2="96" y2="74" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M96 40 L96 62 L120 74',
+                        'M96 40 L96 62 L124 44',
+                        'M96 40 L96 62 L124 44',
+                        'M96 40 L96 62 L120 74',
+                      ],
+                    }
+                  : { d: 'M96 40 L96 62 L124 46' }
+              }
+              transition={loopTransition}
+            />
+            <motion.path
+              fill="none"
+              stroke="#9CA3AF"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M96 40 L114 58 L120 74',
+                        'M96 40 L118 42 L124 44',
+                        'M96 40 L118 42 L124 44',
+                        'M96 40 L114 58 L120 74',
+                      ],
+                    }
+                  : { d: 'M96 40 L118 44 L124 46' }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'hip_hinge':
         return (
           <>
-            <line x1="24" y1="88" x2="176" y2="88" stroke="#2F3541" strokeWidth="2" />
-            {/* T-shape single leg hinge */}
-            <line x1="50" y1="42" x2="146" y2="42" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            <circle cx="156" cy="42" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
             {/* Standing leg */}
-            <line x1="100" y1="42" x2="100" y2="87" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" />
+            <line x1="100" y1="48" x2="100" y2="88" stroke="#A3E635" strokeWidth="4.2" strokeLinecap="round" />
+            {/* Rotating torso + back leg T-balance */}
+            <motion.g
+              style={{ transformOrigin: '100px 48px' }}
+              animate={isAnimating ? { rotate: [0, 82, 82, 0] } : { rotate: 82 }}
+              transition={loopTransition}
+            >
+              <line x1="100" y1="18" x2="100" y2="82" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+              <circle cx="100" cy="11" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            </motion.g>
           </>
         );
+
       case 'side_plank':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            {/* Diagonal rigid line */}
-            <line x1="48" y1="84" x2="136" y2="46" stroke="#A3E635" strokeWidth="4.5" strokeLinecap="round" />
-            <circle cx="146" cy="41" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Supporting forearm */}
-            <polyline points="128,50 128,84 146,84" fill="none" stroke="#E5E7EB" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <polyline points="128,50 128,86 148,86" fill="none" stroke="#E5E7EB" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="46" y1="86" x2="136" y2="46" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
+            <circle cx="146" cy="41" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            {/* Isometric core tension pulse */}
+            <motion.circle
+              cx="94"
+              cy="64"
+              r="6"
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="2"
+              animate={isAnimating ? { scale: [0.8, 1.9], opacity: [0.8, 0] } : { scale: 1, opacity: 0.5 }}
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'ytw_raise':
         return (
           <>
-            <circle cx="100" cy="24" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="100" y1="32" x2="100" y2="82" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Y arms */}
-            <line x1="100" y1="44" x2="66" y2="20" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" />
-            <line x1="100" y1="44" x2="134" y2="20" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" />
-            {/* T reference */}
-            <line x1="62" y1="44" x2="138" y2="44" stroke="#9CA3AF" strokeWidth="2" strokeDasharray="4 4" />
+            <circle cx="100" cy="24" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="100" y1="32" x2="100" y2="84" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            {/* Morphs smoothly through Y -> T -> W */}
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M64 18 L82 32 L100 46 L118 32 L136 18',
+                        'M56 46 L78 46 L100 46 L122 46 L144 46',
+                        'M68 32 L78 58 L100 46 L122 58 L132 32',
+                        'M64 18 L82 32 L100 46 L118 32 L136 18',
+                      ],
+                    }
+                  : { d: 'M64 18 L82 32 L100 46 L118 32 L136 18' }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'pullup':
         return (
           <>
-            <line x1="40" y1="18" x2="160" y2="18" stroke="#6B7280" strokeWidth="4" strokeLinecap="round" />
-            <polyline points="74,18 82,42 100,44 118,42 126,18" fill="none" stroke="#A3E635" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="100" cy="30" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="100" y1="44" x2="100" y2="86" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
+            <line x1="36" y1="16" x2="164" y2="16" stroke="#6B7280" strokeWidth="4.5" strokeLinecap="round" />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M76 16 L80 34 L100 48 L120 34 L124 16',
+                        'M76 16 L66 36 L100 28 L134 36 L124 16',
+                        'M76 16 L66 36 L100 28 L134 36 L124 16',
+                        'M76 16 L80 34 L100 48 L120 34 L124 16',
+                      ],
+                    }
+                  : { d: 'M76 16 L68 36 L100 32 L132 36 L124 16' }
+              }
+              transition={loopTransition}
+            />
+            <motion.g
+              animate={isAnimating ? { y: [0, -20, -20, 0] } : { y: -12 }}
+              transition={loopTransition}
+            >
+              <circle cx="100" cy="36" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+              <line x1="100" y1="44" x2="100" y2="88" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            </motion.g>
           </>
         );
+
       case 'hollow_hold':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            <path d="M44 62 Q100 92 158 64" fill="none" stroke="#A3E635" strokeWidth="4.5" strokeLinecap="round" />
-            <circle cx="58" cy="64" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <motion.g
+              style={{ transformOrigin: '100px 84px' }}
+              animate={isAnimating ? { rotate: [-2.5, 2.5, -2.5] } : { rotate: 0 }}
+              transition={loopTransition}
+            >
+              <path d="M40 60 Q100 94 160 62" fill="none" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
+              <circle cx="56" cy="64" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            </motion.g>
           </>
         );
+
       case 'l_sit':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="88" cy="28" r="6.5" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <polyline points="88,36 88,64 142,64" fill="none" stroke="#A3E635" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="88" y1="44" x2="88" y2="85" stroke="#E5E7EB" strokeWidth="3.5" strokeLinecap="round" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <line x1="88" y1="44" x2="88" y2="87" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
+            <motion.g
+              animate={isAnimating ? { y: [0, -3, 0] } : { y: 0 }}
+              transition={loopTransition}
+            >
+              <circle cx="88" cy="26" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+              <polyline points="88,34 88,64 144,64" fill="none" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round" />
+            </motion.g>
           </>
         );
+
       case 'handstand':
         return (
           <>
-            <line x1="140" y1="12" x2="140" y2="88" stroke="#2F3541" strokeWidth="3" />
-            <line x1="20" y1="88" x2="160" y2="88" stroke="#2F3541" strokeWidth="2" />
-            <line x1="122" y1="87" x2="134" y2="20" stroke="#A3E635" strokeWidth="4.5" strokeLinecap="round" />
-            <circle cx="116" cy="70" r="6" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="142" y1="10" x2="142" y2="90" stroke="#262C38" strokeWidth="3" />
+            <line x1="16" y1="90" x2="164" y2="90" stroke="#262C38" strokeWidth="2" />
+            <motion.g
+              style={{ transformOrigin: '124px 88px' }}
+              animate={isAnimating ? { rotate: [0, 3, -1, 0] } : { rotate: 0 }}
+              transition={loopTransition}
+            >
+              <line x1="124" y1="88" x2="135" y2="18" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
+              <circle cx="118" cy="70" r="6.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            </motion.g>
           </>
         );
+
       case 'cardio':
         return (
           <>
-            <line x1="20" y1="88" x2="180" y2="88" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="104" cy="22" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="102" y1="30" x2="96" y2="56" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            <polyline points="96,56 116,70 124,86" fill="none" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points="96,56 80,72 68,84" fill="none" stroke="#9CA3AF" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M40 42 H64 M34 52 H58" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
+            <line x1="16" y1="90" x2="184" y2="90" stroke="#262C38" strokeWidth="2" />
+            <circle cx="104" cy="22" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+            <line x1="102" y1="30" x2="96" y2="56" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M96 56 L116 70 L126 88',
+                        'M96 56 L82 72 L70 86',
+                        'M96 56 L116 70 L126 88',
+                      ],
+                    }
+                  : { d: 'M96 56 L116 70 L126 88' }
+              }
+              transition={loopTransition}
+            />
+            <motion.path
+              fill="none"
+              stroke="#9CA3AF"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M96 56 L82 72 L70 86',
+                        'M96 56 L116 70 L126 88',
+                        'M96 56 L82 72 L70 86',
+                      ],
+                    }
+                  : { d: 'M96 56 L82 72 L70 86' }
+              }
+              transition={loopTransition}
+            />
           </>
         );
+
       case 'mobility':
         return (
           <>
-            <line x1="20" y1="86" x2="180" y2="86" stroke="#2F3541" strokeWidth="2" />
-            <path d="M56 84 Q100 32 144 84" fill="none" stroke="#A3E635" strokeWidth="3" strokeDasharray="5 4" />
-            <circle cx="100" cy="44" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <polyline points="72,84 100,56 128,84" fill="none" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
+            <motion.path
+              fill="none"
+              stroke="#A3E635"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              animate={
+                isAnimating
+                  ? {
+                      d: [
+                        'M58 62 Q100 32 142 62',
+                        'M58 62 Q100 84 142 62',
+                        'M58 62 Q100 32 142 62',
+                      ],
+                    }
+                  : { d: 'M58 62 Q100 36 142 62' }
+              }
+              transition={loopTransition}
+            />
+            <line x1="58" y1="62" x2="58" y2="86" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
+            <line x1="142" y1="62" x2="142" y2="86" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="152" cy="58" r="6.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
           </>
         );
+
       case 'calf_raise':
       default:
         return (
           <>
-            <line x1="24" y1="88" x2="176" y2="88" stroke="#2F3541" strokeWidth="2" />
-            <circle cx="100" cy="20" r="7" fill="#181A1E" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="100" y1="28" x2="100" y2="76" stroke="#E5E7EB" strokeWidth="4.5" strokeLinecap="round" />
-            <line x1="100" y1="76" x2="108" y2="87" stroke="#A3E635" strokeWidth="4" strokeLinecap="round" />
-            <path d="M124 78 L124 62 M119 67 L124 61 L129 67" stroke="#A3E635" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
+            <motion.g
+              animate={isAnimating ? { y: [0, -10, -10, 0] } : { y: -6 }}
+              transition={loopTransition}
+            >
+              <circle cx="100" cy="26" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
+              <line x1="100" y1="34" x2="100" y2="78" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
+              <line x1="100" y1="78" x2="110" y2="88" stroke="#A3E635" strokeWidth="4.2" strokeLinecap="round" />
+            </motion.g>
           </>
         );
     }
@@ -223,12 +751,70 @@ export const ExerciseIllustration: React.FC<Props> = ({ kind, className = 'w-ful
 
   return (
     <div
-      className={`relative flex items-center justify-center rounded-xl bg-[#14161A] border border-[#272B33] overflow-hidden ${className}`}
-      aria-hidden="true"
+      className={`relative flex flex-col justify-between rounded-2xl bg-[#0F1216] border border-[#242A35] overflow-hidden ${className}`}
     >
-      <svg viewBox="0 0 200 104" className="w-full h-full max-w-[240px]">
-        {renderPose()}
-      </svg>
+      {/* Top live tempo cue pill */}
+      {interactive && (
+        <div className="flex items-center justify-between gap-2 px-3 pt-2.5 z-10">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#BEF264] bg-[#A3E635]/10 border border-[#A3E635]/25 px-2 py-0.5 rounded-full">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isAnimating ? 'bg-[#A3E635] animate-pulse' : 'bg-[#6B7280]'
+              }`}
+            />
+            {meta.phases[phaseIdx]}
+          </span>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSlowMo((s) => !s)}
+              className={`pressable px-2 py-1 rounded-lg text-[10px] font-mono font-semibold border ${
+                slowMo
+                  ? 'bg-[#A3E635]/15 border-[#A3E635]/40 text-[#BEF264]'
+                  : 'bg-[#171B22] border-[#262C38] text-[#9CA3AF]'
+              }`}
+              title="Toggle slow-motion form speed"
+            >
+              {slowMo ? '0.5×' : '1×'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlaying((p) => !p)}
+              aria-label={playing ? 'Pause form animation' : 'Play form animation'}
+              className="pressable w-7 h-7 rounded-lg bg-[#171B22] border border-[#262C38] flex items-center justify-center text-[#E5E7EB]"
+            >
+              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Animated SVG Canvas */}
+      <div className="flex-1 flex items-center justify-center px-3 py-1">
+        <svg viewBox="0 0 200 100" className="w-full h-full max-h-[120px] max-w-[240px]">
+          {renderAnimatedPose()}
+        </svg>
+      </div>
+
+      {/* Bottom tempo strip & optional real video guide button */}
+      {interactive && (
+        <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1 border-t border-[#1D222C] bg-[#12151B]/80">
+          <span className="text-[10px] font-mono text-[#9CA3AF] truncate">
+            {meta.label}
+          </span>
+          {videoUrl && (
+            <a
+              href={videoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pressable shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A3E635] hover:text-[#BEF264]"
+            >
+              Form Video <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
     </div>
   );
 };

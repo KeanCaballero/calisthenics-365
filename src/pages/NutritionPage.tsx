@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, Info, Plus, Search, Trash2, Utensils } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Copy, Info, Plus, Search, Trash2, Utensils, X } from 'lucide-react';
 import { FILIPINO_FOODS, type FilipinoFoodSuggestion } from '../data/foods';
 import { db } from '../db/database';
 import { useNutritionLogs, useProfile } from '../hooks/useAppData';
+import { springs } from '../lib/motionTokens';
 import { calculateProteinTarget } from '../services/metrics';
 import type { MealCategory, NutritionLog } from '../types';
 import { addDays, formatShortDate, getLocalDateString } from '../utils/dates';
+import { ErrorShake } from '../components/MicroInteractions';
 import { useToast } from '../components/ToastProvider';
 import {
   Badge,
@@ -288,21 +291,29 @@ export const NutritionPage: React.FC = () => {
           <form onSubmit={handleAddEntry} className="space-y-3">
             <div>
               <label className="block text-xs text-[#9CA3AF] mb-1">Meal Category</label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {MEALS.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMeal(m)}
-                    className={`pressable min-h-[40px] py-2 rounded-xl text-xs font-medium border ${
-                      meal === m
-                        ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] font-semibold'
-                        : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#101216] border border-[#262B35]">
+                {MEALS.map((m) => {
+                  const active = meal === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMeal(m)}
+                      className={`pressable relative min-h-[38px] py-1.5 rounded-lg text-xs font-semibold ${
+                        active ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="nutrition-meal-pill"
+                          transition={springs.snappy}
+                          className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                        />
+                      )}
+                      <span className="relative z-10">{m}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -374,7 +385,7 @@ export const NutritionPage: React.FC = () => {
               </div>
             </div>
 
-            {error && <p className="text-xs text-rose-400">{error}</p>}
+            <ErrorShake error={error} />
 
             <button
               type="submit"
@@ -397,15 +408,32 @@ export const NutritionPage: React.FC = () => {
                 {formatShortDate(selectedDate)}
               </p>
             </div>
-            <div className="relative w-full sm:w-48">
+            <div className="relative w-full sm:w-52">
               <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="search"
+                type="text"
                 value={foodSearch}
                 onChange={(e) => setFoodSearch(e.target.value)}
                 placeholder="Filter foods..."
-                className="w-full min-h-[38px] rounded-xl bg-[#101216] border border-[#262B35] pl-8 pr-3 text-xs text-[#F3F4F6]"
+                className="w-full min-h-[38px] rounded-xl bg-[#101216] border border-[#262B35] pl-8 pr-8 text-xs text-[#F3F4F6]"
               />
+              <AnimatePresence>
+                {foodSearch && (
+                  <motion.button
+                    key="clear-food"
+                    type="button"
+                    aria-label="Clear food filter"
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={springs.snappy}
+                    onClick={() => setFoodSearch('')}
+                    className="pressable absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#9CA3AF] hover:text-[#F3F4F6]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 
