@@ -241,3 +241,62 @@ export function calculateTrainingConsistency(
     currentStreakDays: recentActiveDays,
   };
 }
+
+export interface ReadinessResult {
+  score: number;
+  label: 'Optimal' | 'Ready' | 'Moderate' | 'Recover';
+  factors: {
+    sleep: number;
+    energy: number;
+    soreness: number;
+    hydration: number;
+  };
+}
+
+/**
+ * Transparent 0-100 readiness score calculated from sleep (35),
+ * energy (25), low soreness (20), and hydration (20).
+ * Capped at 25 if sharp pain is reported.
+ */
+export function calculateReadinessScore(input: {
+  sleepHours: number;
+  energyLevel: number;
+  sorenessLevel: number;
+  waterLiters: number;
+  sharpPainReported: boolean;
+}): ReadinessResult {
+  // Sleep: 7-9h = 35 pts, scales down below 7h
+  const sleepPts =
+    input.sleepHours >= 7 && input.sleepHours <= 9.5
+      ? 35
+      : input.sleepHours > 9.5
+        ? 30
+        : Math.max(0, Math.round((input.sleepHours / 7) * 35));
+
+  const energyPts = Math.round((Math.max(1, Math.min(5, input.energyLevel)) / 5) * 25);
+  // Soreness: 1 (none) = 20 pts, 5 (very sore) = 4 pts
+  const sorenessPts = Math.round(((6 - Math.max(1, Math.min(5, input.sorenessLevel))) / 5) * 20);
+  // Hydration: >=2.5L = 20 pts
+  const hydrationPts = Math.min(20, Math.round((Math.max(0, input.waterLiters) / 2.5) * 20));
+
+  let total = Math.max(0, Math.min(100, sleepPts + energyPts + sorenessPts + hydrationPts));
+  if (input.sharpPainReported) {
+    total = Math.min(total, 25);
+  }
+
+  let label: ReadinessResult['label'] = 'Ready';
+  if (input.sharpPainReported || total < 45) label = 'Recover';
+  else if (total < 68) label = 'Moderate';
+  else if (total >= 85) label = 'Optimal';
+
+  return {
+    score: total,
+    label,
+    factors: {
+      sleep: sleepPts,
+      energy: energyPts,
+      soreness: sorenessPts,
+      hydration: hydrationPts,
+    },
+  };
+}

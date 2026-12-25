@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Info,
+  Minus,
   Pause,
   Play,
   Plus,
@@ -15,9 +17,12 @@ import {
   Square,
   Timer,
   Trophy,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { EXERCISE_MAP, EXERCISES } from '../data/exercises';
 import { db } from '../db/database';
+import { motionTokens, springs } from '../lib/motionTokens';
 import { syncAchievementsToDb } from '../services/achievements';
 import { evaluateExerciseProgression } from '../services/progression';
 import type {
@@ -32,10 +37,20 @@ import type {
   WorkoutSession,
   WorkoutTemplate,
 } from '../types';
+import { playRestCompleteChime, triggerHaptic } from '../utils/audio';
 import { formatDuration, getLocalDateString } from '../utils/dates';
 import { ExerciseDetailModal } from './ExerciseDetailModal';
 import { ExerciseIllustration } from './ExerciseIllustration';
-import { Badge, Card, Modal } from './UiPrimitives';
+import { useToast } from './ToastProvider';
+import {
+  AnimatedCheckmark,
+  AnimatedCounter,
+  Badge,
+  Card,
+  Modal,
+} from './UiPrimitives';
+
+export const ACTIVE_DRAFT_STORAGE_KEY = 'cali365_active_draft_v1';
 
 interface DraftSet {
   setNumber: number;
@@ -47,8 +62,46 @@ interface DraftSet {
   notes: string;
 }
 
+export interface SavedWorkoutDraft {
+  sessionId: string;
+  templateId: string;
+  startedAt: string;
+  elapsedSeconds: number;
+  currentIndex: number;
+  exercises: TemplateExercise[];
+  setsByEx: Record<string, DraftSet[]>;
+  skipped: SkippedExercise[];
+  substitutions: SubstitutedExercise[];
+  perceivedDifficulty: 1 | 2 | 3 | 4 | 5;
+  sessionNotes: string;
+  savedAt: string;
+}
+
+export function loadWorkoutDraft(): SavedWorkoutDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedWorkoutDraft;
+    if (!parsed?.templateId || !Array.isArray(parsed.exercises)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearWorkoutDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(ACTIVE_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 interface Props {
   template: WorkoutTemplate;
+  initialDraft?: SavedWorkoutDraft | null;
   profile: UserProfile;
   allSessions: WorkoutSession[];
   allSetLogs: SetLog[];
@@ -59,6 +112,7 @@ interface Props {
 
 export const ActiveWorkoutSession: React.FC<Props> = ({
   template,
+  initialDraft,
   profile,
   allSessions,
   allSetLogs,
@@ -66,21 +120,29 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   onFinish,
   onCancel,
 }) => {
-  const [sessionId] = useState(() => `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
-  const [startedAt] = useState(() => new Date().toISOString());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const reduced = useReducedMotion();
+  const { showToast } = useToast();
+
+  const useDraft = initialDraft && initialDraft.templateId === template.id ? initialDraft : null;
+
+  const [sessionId] = useState(
+    () => useDraft?.sessionId ?? `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  );
+  const [startedAt] = useState(() => useDraft?.startedAt ?? new Date().toISOString());
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => useDraft?.elapsedSeconds ?? 0);
   const [isPaused, setIsPaused] = useState(false);
 
-  // Active exercise list (supports substitutions)
-  const [exercises, setExercises] = useState<TemplateExercise[]>(() =>
-    template.exercises.map((e) => ({ ...e }))
+  const [exercises, setExercises] = useState<TemplateExercise[]>(
+    () => useDraft?.exercises ?? template.exercises.map((e) => ({ ...e }))
   );
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [skipped, setSkipped] = useState<SkippedExercise[]>([]);
-  const [substitutions, setSubstitutions] = useState<SubstitutedExercise[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(() => useDraft?.currentIndex ?? 0);
+  const [skipped, setSkipped] = useState<SkippedExercise[]>(() => useDraft?.skipped ?? []);
+  const [substitutions, setSubstitutions] = useState<SubstitutedExercise[]>(
+    () => useDraft?.substitutions ?? []
+  );
 
-  // Per-exercise set logs
   const [setsByEx, setSetsByEx] = useState<Record<string, DraftSet[]>>(() => {
+    if (useDraft?.setsByEx) return useDraft.setsByEx;
     const map: Record<string, DraftSet[]> = {};
     for (const item of template.exercises) {
       map[item.exerciseId] = Array.from({ length: item.setsMin }, (_, idx) => ({
@@ -96,9 +158,15 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return map;
   });
 
-  // Rest timer state
+  // Circular Rest Countdown Timer + Web Audio Mute Toggle
+  const [restTotalSeconds, setRestTotalSeconds] = useState<number>(60);
   const [restSecondsLeft, setRestSecondsLeft] = useState<number>(0);
   const [restRunning, setRestRunning] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
+
+  // Built-in Isometric Hold Stopwatch (for Side Planks, Hollow Hold, L-Sit, Wall Handstand)
+  const [holdRunning, setHoldRunning] = useState(false);
+  const [holdSeconds, setHoldSeconds] = useState(0);
 
   // Modals & completion state
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
@@ -108,14 +176,53 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [showStopConfirm, setShowStopConfirm] = useState(false);
 
   const [phase, setPhase] = useState<'active' | 'summary'>('active');
-  const [perceivedDifficulty, setPerceivedDifficulty] = useState<1 | 2 | 3 | 4 | 5>(3);
-  const [sessionNotes, setSessionNotes] = useState('');
+  const [perceivedDifficulty, setPerceivedDifficulty] = useState<1 | 2 | 3 | 4 | 5>(
+    () => useDraft?.perceivedDifficulty ?? 3
+  );
+  const [sessionNotes, setSessionNotes] = useState(() => useDraft?.sessionNotes ?? '');
   const [saving, setSaving] = useState(false);
   const [savedSummary, setSavedSummary] = useState<{
     completedSets: number;
     totalReps: number;
     newAchievements: AchievementRecord[];
   } | null>(null);
+
+  // Auto-save crash-safe workout draft while active
+  useEffect(() => {
+    if (phase !== 'active') return;
+    const draft: SavedWorkoutDraft = {
+      sessionId,
+      templateId: template.id,
+      startedAt,
+      elapsedSeconds,
+      currentIndex,
+      exercises,
+      setsByEx,
+      skipped,
+      substitutions,
+      perceivedDifficulty,
+      sessionNotes,
+      savedAt: new Date().toISOString(),
+    };
+    try {
+      window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore quota issues
+    }
+  }, [
+    phase,
+    sessionId,
+    template.id,
+    startedAt,
+    elapsedSeconds,
+    currentIndex,
+    exercises,
+    setsByEx,
+    skipped,
+    substitutions,
+    perceivedDifficulty,
+    sessionNotes,
+  ]);
 
   // Workout elapsed clock
   useEffect(() => {
@@ -126,7 +233,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [isPaused, phase]);
 
-  // Rest countdown timer
+  // Rest countdown timer with audio chime & haptic on 0:00
   useEffect(() => {
     if (!restRunning || restSecondsLeft <= 0) {
       if (restSecondsLeft <= 0 && restRunning) setRestRunning(false);
@@ -136,13 +243,31 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       setRestSecondsLeft((prev) => {
         if (prev <= 1) {
           setRestRunning(false);
+          if (!soundMuted) playRestCompleteChime();
+          triggerHaptic([120, 60, 120]);
+          showToast({ message: 'Rest complete — ready for your next set!', tone: 'lime' });
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [restRunning, restSecondsLeft]);
+  }, [restRunning, restSecondsLeft, soundMuted, showToast]);
+
+  // Isometric hold stopwatch
+  useEffect(() => {
+    if (!holdRunning) return;
+    const id = window.setInterval(() => {
+      setHoldSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [holdRunning]);
+
+  // Reset hold stopwatch when switching exercise
+  useEffect(() => {
+    setHoldRunning(false);
+    setHoldSeconds(0);
+  }, [currentIndex]);
 
   const currentItem = exercises[currentIndex];
   const currentExercise = currentItem ? EXERCISE_MAP[currentItem.exerciseId] : undefined;
@@ -150,6 +275,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const isCurrentSkipped = currentItem
     ? skipped.some((s) => s.exerciseId === currentItem.exerciseId)
     : false;
+  const isTimedHold =
+    currentItem?.trackingType === 'seconds' ||
+    currentItem?.trackingType === 'seconds_per_side';
 
   const progressionHint = useMemo(() => {
     if (!currentItem) return null;
@@ -186,11 +314,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }).length;
   }, [exercises, skipped, setsByEx]);
 
-  const updateSet = (
-    exerciseId: string,
-    setNumber: number,
-    patch: Partial<DraftSet>
-  ) => {
+  const updateSet = (exerciseId: string, setNumber: number, patch: Partial<DraftSet>) => {
     setSetsByEx((prev) => ({
       ...prev,
       [exerciseId]: (prev[exerciseId] ?? []).map((s) =>
@@ -199,13 +323,19 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }));
   };
 
+  const startRest = (seconds: number) => {
+    setRestTotalSeconds(Math.max(1, seconds));
+    setRestSecondsLeft(seconds);
+    setRestRunning(true);
+  };
+
   const toggleSetCompleted = (exerciseId: string, setNumber: number, restSec: number) => {
     const existing = (setsByEx[exerciseId] ?? []).find((s) => s.setNumber === setNumber);
     const nextCompleted = !existing?.completed;
     updateSet(exerciseId, setNumber, { completed: nextCompleted });
-    if (nextCompleted && restSec > 0) {
-      setRestSecondsLeft(restSec);
-      setRestRunning(true);
+    if (nextCompleted) {
+      triggerHaptic(35);
+      if (restSec > 0) startRest(restSec);
     }
   };
 
@@ -228,6 +358,21 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           },
         ],
       };
+    });
+  };
+
+  const handleApplyHoldToNextSet = () => {
+    if (!currentItem || holdSeconds <= 0) return;
+    const nextUnfinished =
+      currentSets.find((s) => !s.completed) ?? currentSets[currentSets.length - 1];
+    if (!nextUnfinished) return;
+    updateSet(currentItem.exerciseId, nextUnfinished.setNumber, {
+      completedValue: holdSeconds,
+    });
+    setHoldRunning(false);
+    showToast({
+      message: `Applied ${holdSeconds}s hold to Set #${nextUnfinished.setNumber}`,
+      tone: 'lime',
     });
   };
 
@@ -271,6 +416,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       })),
     }));
     setShowSubModal(false);
+    showToast({ message: `Swapped to ${replacement.name}`, tone: 'lime' });
+  };
+
+  const handleDiscard = () => {
+    clearWorkoutDraft();
+    onCancel();
   };
 
   const handleCompleteWorkout = async () => {
@@ -344,6 +495,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         updatedSets
       );
 
+      clearWorkoutDraft();
+      triggerHaptic([80, 40, 120]);
       setSavedSummary({ completedSets, totalReps, newAchievements });
       setPhase('summary');
     } finally {
@@ -353,34 +506,34 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
   if (phase === 'summary' && savedSummary) {
     return (
-      <Card className="max-w-2xl mx-auto space-y-5 panel-enter">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#A3E635]/15 border border-[#A3E635]/30 flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6 text-[#A3E635]" />
-          </div>
+      <Card className="max-w-2xl mx-auto space-y-6 border-[#A3E635]/35">
+        <div className="flex items-center gap-4">
+          <AnimatedCheckmark size={56} />
           <div>
-            <Badge tone="lime">Workout Saved Locally</Badge>
-            <h2 className="text-2xl font-bold text-[#F3F4F6] mt-1">{template.name}</h2>
+            <Badge tone="lime">Session Saved Locally</Badge>
+            <h2 className="text-3xl font-bold uppercase tracking-wide text-[#F3F4F6] mt-1">
+              {template.name}
+            </h2>
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+          <div className="surface-inset rounded-xl p-4">
             <p className="text-xs text-[#9CA3AF]">Duration</p>
-            <p className="text-xl font-bold font-display tabular-nums mt-0.5">
+            <p className="text-2xl font-bold font-display tabular-nums mt-0.5 text-[#F3F4F6]">
               {formatDuration(Math.max(60, elapsedSeconds))}
             </p>
           </div>
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+          <div className="surface-inset rounded-xl p-4">
             <p className="text-xs text-[#9CA3AF]">Completed Sets</p>
-            <p className="text-xl font-bold font-display tabular-nums text-[#A3E635] mt-0.5">
-              {savedSummary.completedSets}
+            <p className="text-3xl font-bold font-display text-[#A3E635] mt-0.5">
+              <AnimatedCounter to={savedSummary.completedSets} />
             </p>
           </div>
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+          <div className="surface-inset rounded-xl p-4">
             <p className="text-xs text-[#9CA3AF]">Total Volume</p>
-            <p className="text-xl font-bold font-display tabular-nums mt-0.5">
-              {savedSummary.totalReps}
+            <p className="text-3xl font-bold font-display text-[#F3F4F6] mt-0.5">
+              <AnimatedCounter to={savedSummary.totalReps} />
             </p>
           </div>
         </div>
@@ -389,16 +542,17 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           <div className="rounded-xl bg-[#A3E635]/10 border border-[#A3E635]/25 p-4">
             <p className="text-xs font-semibold text-[#BEF264] flex items-center gap-1.5">
               <Trophy className="w-4 h-4" />
-              New Milestone{savedSummary.newAchievements.length > 1 ? 's' : ''} Unlocked!
+              {savedSummary.newAchievements.length} New Milestone
+              {savedSummary.newAchievements.length > 1 ? 's' : ''} Unlocked!
             </p>
             <p className="text-xs text-[#D1D5DB] mt-1">
-              Check the Progress or Program tab to view your newly earned achievements.
+              Visit Program to inspect your earned milestones and live progression recommendations.
             </p>
           </div>
         )}
 
         {skipped.length > 0 && (
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+          <div className="surface-inset rounded-xl p-3.5">
             <p className="text-xs font-semibold text-[#9CA3AF] mb-1.5">Skipped Exercises</p>
             {skipped.map((s) => (
               <p key={s.exerciseId} className="text-xs text-[#D1D5DB]">
@@ -412,9 +566,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           <button
             type="button"
             onClick={onFinish}
-            className="pressable rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm px-6 py-3"
+            className="pressable min-h-[48px] rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
           >
-            Done & Return
+            Done &amp; Return
           </button>
         </div>
       </Card>
@@ -428,19 +582,30 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         ? 'min'
         : 'reps';
 
+  const restRingRadius = 22;
+  const restRingCircumference = 2 * Math.PI * restRingRadius;
+  const restProgress =
+    restSecondsLeft > 0 && restTotalSeconds > 0 ? restSecondsLeft / restTotalSeconds : 0;
+  const restDashOffset = restRingCircumference * (1 - restProgress);
+
   return (
-    <div className="space-y-5 panel-enter">
-      {/* Top Session Bar */}
+    <div className="space-y-5">
+      {/* Top Focus Mode Bar */}
       <Card className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div>
-          <p className="text-xs text-[#A3E635] font-semibold uppercase tracking-wider">
-            Active Session
-          </p>
-          <h2 className="text-lg font-bold text-[#F3F4F6]">{template.name}</h2>
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[#A3E635]" aria-hidden="true" />
+            <p className="text-xs text-[#A3E635] font-semibold uppercase tracking-widest">
+              Training Focus Mode · Auto-Saved
+            </p>
+          </div>
+          <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6] mt-0.5">
+            {template.name}
+          </h2>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-1.5 rounded-xl bg-[#14161A] border border-[#242830] px-3 py-2 text-sm font-mono tabular-nums">
+        <div className="flex items-center gap-2">
+          <div className="surface-inset flex items-center gap-1.5 rounded-xl px-3.5 min-h-[44px] text-sm font-mono tabular-nums">
             <Clock className="w-4 h-4 text-[#A3E635]" />
             <span>{formatDuration(elapsedSeconds)}</span>
           </div>
@@ -448,7 +613,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             type="button"
             onClick={() => setIsPaused((p) => !p)}
             aria-label={isPaused ? 'Resume workout timer' : 'Pause workout timer'}
-            className="pressable p-2.5 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#E5E7EB]"
+            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
           >
             {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
           </button>
@@ -456,20 +621,20 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             type="button"
             onClick={() => setShowStopConfirm(true)}
             aria-label="Stop workout"
-            className="pressable p-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25"
+            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25"
           >
             <Square className="w-4 h-4" />
           </button>
         </div>
       </Card>
 
-      {/* Progress Indicator + Exercise Pills */}
+      {/* Exercise Stepper Bar */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
           <span>
             Exercise {currentIndex + 1} of {exercises.length}
           </span>
-          <span>
+          <span className="font-mono tabular-nums">
             {completedExercisesCount} / {exercises.length} completed
           </span>
         </div>
@@ -485,14 +650,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={`${item.exerciseId}-${idx}`}
                 type="button"
                 onClick={() => setCurrentIndex(idx)}
-                className={`pressable shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                className={`pressable shrink-0 min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium border ${
                   active
                     ? 'bg-[#A3E635]/15 border-[#A3E635]/50 text-[#BEF264]'
                     : allDone
-                      ? 'bg-[#1D2418] border-[#A3E635]/25 text-[#A3E635]'
+                      ? 'bg-[#192116] border-[#A3E635]/25 text-[#A3E635]'
                       : isSkip
-                        ? 'bg-[#232730] border-[#323744] text-[#9CA3AF] line-through'
-                        : 'bg-[#181A1E] border-[#272B33] text-[#9CA3AF]'
+                        ? 'bg-[#1F242D] border-[#2E3440] text-[#9CA3AF] line-through'
+                        : 'bg-[#15181D] border-[#262B35] text-[#9CA3AF]'
                 }`}
               >
                 {idx + 1}. {ex?.name ?? item.exerciseId}
@@ -502,35 +667,74 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Rest Timer Banner */}
-      <div className="rounded-2xl bg-[#14161A] border border-[#272B33] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Timer className={`w-5 h-5 ${restRunning ? 'text-[#A3E635]' : 'text-[#9CA3AF]'}`} />
+      {/* Circular SVG Rest Countdown Ring Bar */}
+      <div className="surface-inset rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
+            <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+              <circle
+                cx="28"
+                cy="28"
+                r={restRingRadius}
+                fill="none"
+                stroke="#232832"
+                strokeWidth="4.5"
+              />
+              <motion.circle
+                cx="28"
+                cy="28"
+                r={restRingRadius}
+                fill="none"
+                stroke="#A3E635"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeDasharray={restRingCircumference}
+                animate={{ strokeDashoffset: restDashOffset }}
+                transition={{ duration: 0.3, ease: 'linear' }}
+                style={{ rotate: -90, transformOrigin: 'center' }}
+              />
+            </svg>
+            <Timer
+              className={`w-4 h-4 absolute ${
+                restRunning ? 'text-[#A3E635]' : 'text-[#6B7280]'
+              }`}
+            />
+          </div>
           <div>
-            <p className="text-xs text-[#9CA3AF]">Rest Timer</p>
-            <p className="text-lg font-bold font-mono tabular-nums text-[#F3F4F6]">
+            <p className="text-[11px] uppercase tracking-wider text-[#9CA3AF] font-semibold">
+              Rest Countdown
+            </p>
+            <p className="text-2xl font-bold font-display tabular-nums text-[#F3F4F6] leading-tight">
               {restSecondsLeft > 0 ? formatDuration(restSecondsLeft) : 'Ready'}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              const target = currentItem?.restSeconds || 60;
-              setRestSecondsLeft(target);
-              setRestRunning(true);
-            }}
-            className="pressable px-3 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-xs font-medium text-[#E5E7EB]"
+            onClick={() => startRest(currentItem?.restSeconds || 60)}
+            className="pressable min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6]"
           >
             Start {currentItem?.restSeconds || 60}s
           </button>
           <button
             type="button"
-            onClick={() => setRestSecondsLeft((s) => s + 15)}
-            className="pressable px-2.5 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-xs font-mono text-[#E5E7EB]"
+            onClick={() => {
+              setRestSecondsLeft((s) => s + 15);
+              setRestTotalSeconds((t) => Math.max(t, restSecondsLeft + 15));
+            }}
+            className="pressable min-h-[40px] px-3 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-mono text-[#E5E7EB]"
           >
             +15s
+          </button>
+          <button
+            type="button"
+            onClick={() => setSoundMuted((m) => !m)}
+            aria-label={soundMuted ? 'Unmute rest chime' : 'Mute rest chime'}
+            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
+          >
+            {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#A3E635]" />}
           </button>
           <button
             type="button"
@@ -539,237 +743,329 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
               setRestSecondsLeft(0);
             }}
             aria-label="Reset rest timer"
-            className="pressable p-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#9CA3AF]"
+            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Current Exercise Card */}
-      {currentItem && currentExercise && (
-        <Card className="space-y-5">
-          <div className="grid md:grid-cols-12 gap-5 items-start">
-            <div className="md:col-span-5">
-              <ExerciseIllustration
-                kind={currentExercise.illustrationKey}
-                className="w-full h-44"
-              />
-            </div>
-
-            <div className="md:col-span-7 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="lime">{currentExercise.category}</Badge>
-                  <Badge tone="neutral">{currentExercise.difficulty}</Badge>
+      {/* Current Exercise Card with AnimatePresence slide */}
+      <AnimatePresence mode="wait">
+        {currentItem && currentExercise && (
+          <motion.div
+            key={currentItem.exerciseId}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, x: motionTokens.distance.sm }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, x: -motionTokens.distance.sm }}
+            transition={{
+              duration: motionTokens.duration.fast,
+              ease: motionTokens.easing.smooth,
+            }}
+          >
+            <Card className="space-y-5">
+              <div className="grid md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-5">
+                  <ExerciseIllustration
+                    kind={currentExercise.illustrationKey}
+                    className="w-full h-44"
+                  />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setDetailExercise(currentExercise)}
-                    className="pressable inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#E5E7EB]"
-                  >
-                    <Info className="w-3.5 h-3.5" /> Form Guide
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowSubModal(true)}
-                    className="pressable inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#E5E7EB]"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Swap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowSkipModal(true)}
-                    className="pressable inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#9CA3AF]"
-                  >
-                    <SkipForward className="w-3.5 h-3.5" /> Skip
-                  </button>
+
+                <div className="md:col-span-7 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="lime">{currentExercise.category}</Badge>
+                      <Badge tone="neutral">{currentExercise.difficulty}</Badge>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetailExercise(currentExercise)}
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
+                      >
+                        <Info className="w-3.5 h-3.5" /> Form
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSubModal(true)}
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Swap
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSkipModal(true)}
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" /> Skip
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                      {currentExercise.name}
+                    </h3>
+                    <p className="text-xs text-[#9CA3AF] mt-1">
+                      Target: {currentItem.setsMin}–{currentItem.setsMax} sets ×{' '}
+                      {currentItem.targetMin}
+                      {currentItem.targetMax !== currentItem.targetMin
+                        ? `–${currentItem.targetMax}`
+                        : ''}{' '}
+                      {unitLabel}
+                      {currentItem.trackingType.includes('per_side') ? ' per side' : ''}
+                    </p>
+                  </div>
+
+                  {currentItem.notes && (
+                    <p className="surface-inset text-xs text-[#D1D5DB] rounded-xl px-3.5 py-2.5">
+                      {currentItem.notes}
+                    </p>
+                  )}
+
+                  {progressionHint && progressionHint.sessionsEvaluated > 0 && (
+                    <div className="rounded-xl bg-[#A3E635]/8 border border-[#A3E635]/20 px-3.5 py-2 text-xs text-[#BEF264]">
+                      <span className="font-semibold">{progressionHint.decision}:</span>{' '}
+                      {progressionHint.recommendedAction}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-xl font-bold text-[#F3F4F6]">{currentExercise.name}</h3>
-                <p className="text-xs text-[#9CA3AF] mt-1">
-                  Target: {currentItem.setsMin}–{currentItem.setsMax} sets ×{' '}
-                  {currentItem.targetMin}
-                  {currentItem.targetMax !== currentItem.targetMin
-                    ? `–${currentItem.targetMax}`
-                    : ''}{' '}
-                  {unitLabel}
-                  {currentItem.trackingType.includes('per_side') ? ' per side' : ''}
-                </p>
-              </div>
-
-              {currentItem.notes && (
-                <p className="text-xs text-[#D1D5DB] rounded-xl bg-[#14161A] border border-[#242830] px-3 py-2.5">
-                  {currentItem.notes}
-                </p>
-              )}
-
-              {progressionHint && progressionHint.sessionsEvaluated > 0 && (
-                <div className="rounded-xl bg-[#A3E635]/8 border border-[#A3E635]/20 px-3 py-2 text-xs text-[#BEF264]">
-                  <span className="font-semibold">{progressionHint.decision}:</span>{' '}
-                  {progressionHint.recommendedAction}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {isCurrentSkipped ? (
-            <div className="rounded-xl bg-[#14161A] border border-[#2A2E37] p-4 flex items-center justify-between">
-              <p className="text-sm text-[#9CA3AF]">
-                This exercise is marked as skipped.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setSkipped((prev) =>
-                    prev.filter((s) => s.exerciseId !== currentItem.exerciseId)
-                  )
-                }
-                className="pressable text-xs font-semibold text-[#A3E635]"
-              >
-                Undo Skip
-              </button>
-            </div>
-          ) : (
-            /* Set Logger Table */
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-12 gap-2 px-2 text-[11px] font-medium text-[#9CA3AF]">
-                <span className="col-span-2">Set</span>
-                <span className="col-span-3">Actual ({unitLabel})</span>
-                <span className="col-span-2">RIR</span>
-                <span className="col-span-3">Effort</span>
-                <span className="col-span-2 text-right">Done</span>
-              </div>
-
-              {currentSets.map((set) => (
-                <div
-                  key={set.setNumber}
-                  className={`grid grid-cols-12 gap-2 items-center rounded-xl border p-2.5 transition-colors ${
-                    set.completed
-                      ? 'bg-[#A3E635]/8 border-[#A3E635]/30'
-                      : 'bg-[#14161A] border-[#242830]'
-                  }`}
-                >
-                  <div className="col-span-2 text-sm font-mono font-semibold text-[#D1D5DB]">
-                    #{set.setNumber}
+              {/* Built-in Isometric Hold Stopwatch for timed exercises */}
+              {isTimedHold && !isCurrentSkipped && (
+                <div className="rounded-xl bg-[#10141A] border border-sky-500/25 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider font-semibold text-sky-300">
+                      Isometric Hold Stopwatch
+                    </p>
+                    <p className="text-3xl font-bold font-display tabular-nums text-[#F3F4F6]">
+                      {holdSeconds}s
+                    </p>
                   </div>
-                  <div className="col-span-3">
-                    <input
-                      type="number"
-                      min={0}
-                      max={300}
-                      aria-label={`Set ${set.setNumber} ${unitLabel}`}
-                      value={set.completedValue}
-                      onChange={(e) =>
-                        updateSet(currentItem.exerciseId, set.setNumber, {
-                          completedValue: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full rounded-lg bg-[#1C1F26] border border-[#2E333E] px-2.5 py-2 text-sm font-mono tabular-nums text-[#F3F4F6] focus:outline-none focus:border-[#A3E635]"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <input
-                      type="number"
-                      min={0}
-                      max={10}
-                      aria-label={`Set ${set.setNumber} reps in reserve`}
-                      value={set.rir ?? ''}
-                      placeholder="2"
-                      onChange={(e) =>
-                        updateSet(currentItem.exerciseId, set.setNumber, {
-                          rir: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
-                        })
-                      }
-                      className="w-full rounded-lg bg-[#1C1F26] border border-[#2E333E] px-2 py-2 text-sm font-mono tabular-nums text-[#F3F4F6] focus:outline-none focus:border-[#A3E635]"
-                    />
-                  </div>
-                  <div className="col-span-3">
-                    <select
-                      aria-label={`Set ${set.setNumber} effort`}
-                      value={set.difficulty}
-                      onChange={(e) =>
-                        updateSet(currentItem.exerciseId, set.setNumber, {
-                          difficulty: e.target.value as DraftSet['difficulty'],
-                        })
-                      }
-                      className="w-full rounded-lg bg-[#1C1F26] border border-[#2E333E] px-2 py-2 text-xs text-[#F3F4F6] focus:outline-none focus:border-[#A3E635]"
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="moderate">Moderate</option>
-                      <option value="hard">Hard</option>
-                      <option value="max">Max</option>
-                    </select>
-                  </div>
-                  <div className="col-span-2 flex justify-end">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        toggleSetCompleted(
-                          currentItem.exerciseId,
-                          set.setNumber,
-                          currentItem.restSeconds
-                        )
-                      }
-                      aria-label={`Mark set ${set.setNumber} completed`}
-                      className={`pressable w-10 h-10 rounded-xl flex items-center justify-center border ${
-                        set.completed
-                          ? 'bg-[#A3E635] border-[#A3E635] text-[#111214]'
-                          : 'bg-[#232730] border-[#323744] text-[#9CA3AF] hover:text-[#F3F4F6]'
-                      }`}
+                      onClick={() => setHoldRunning((r) => !r)}
+                      className="pressable min-h-[44px] px-4 rounded-xl bg-sky-400 text-[#0E1013] font-semibold text-xs inline-flex items-center gap-1.5"
                     >
-                      <Check className="w-5 h-5" />
+                      {holdRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                      {holdRunning ? 'Stop Hold' : 'Start Hold'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={holdSeconds === 0}
+                      onClick={handleApplyHoldToNextSet}
+                      className="pressable min-h-[44px] px-3.5 rounded-xl bg-[#1F242D] disabled:opacity-40 text-xs font-semibold text-[#BEF264]"
+                    >
+                      Apply to Set
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoldRunning(false);
+                        setHoldSeconds(0);
+                      }}
+                      aria-label="Reset hold stopwatch"
+                      className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1F242D] text-[#9CA3AF]"
+                    >
+                      <RotateCcw className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-              ))}
+              )}
 
-              <button
-                type="button"
-                onClick={() => addSet(currentItem)}
-                className="pressable inline-flex items-center gap-1.5 text-xs font-medium text-[#A3E635] hover:text-[#BEF264] px-2 py-1"
-              >
-                <Plus className="w-4 h-4" /> Add Set
-              </button>
-            </div>
-          )}
+              {isCurrentSkipped ? (
+                <div className="surface-inset rounded-xl p-4 flex items-center justify-between">
+                  <p className="text-sm text-[#9CA3AF]">This exercise is marked as skipped.</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSkipped((prev) =>
+                        prev.filter((s) => s.exerciseId !== currentItem.exerciseId)
+                      )
+                    }
+                    className="pressable min-h-[40px] px-3 text-xs font-semibold text-[#A3E635]"
+                  >
+                    Undo Skip
+                  </button>
+                </div>
+              ) : (
+                /* Sweaty-Thumb Mobile-First Set Stepper Cards */
+                <div className="space-y-3">
+                  {currentSets.map((set) => (
+                    <div
+                      key={set.setNumber}
+                      className={`rounded-2xl border p-3.5 transition-colors ${
+                        set.completed
+                          ? 'bg-[#A3E635]/8 border-[#A3E635]/35'
+                          : 'bg-[#101216] border-[#222731]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <span className="w-9 h-9 rounded-xl bg-[#1A1E25] border border-[#2B3240] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
+                            #{set.setNumber}
+                          </span>
 
-          {/* Exercise Navigation */}
-          <div className="flex items-center justify-between pt-3 border-t border-[#242830]">
-            <button
-              type="button"
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-              className="pressable inline-flex items-center gap-1.5 rounded-xl bg-[#232730] disabled:opacity-40 px-4 py-2.5 text-sm font-medium text-[#E5E7EB]"
-            >
-              <ArrowLeft className="w-4 h-4" /> Previous
-            </button>
+                          {/* 48px +/- Value Stepper */}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Decrease set ${set.setNumber} ${unitLabel}`}
+                              onClick={() =>
+                                updateSet(currentItem.exerciseId, set.setNumber, {
+                                  completedValue: Math.max(0, set.completedValue - 1),
+                                })
+                              }
+                              className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                            >
+                              <Minus className="w-4 h-4" />
+                            </button>
+                            <div className="w-16 text-center">
+                              <input
+                                type="number"
+                                min={0}
+                                max={300}
+                                aria-label={`Set ${set.setNumber} ${unitLabel}`}
+                                value={set.completedValue}
+                                onChange={(e) =>
+                                  updateSet(currentItem.exerciseId, set.setNumber, {
+                                    completedValue: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className="w-full text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-2 font-mono text-base font-bold tabular-nums text-[#F3F4F6]"
+                              />
+                              <span className="text-[10px] text-[#9CA3AF] uppercase block mt-0.5">
+                                {unitLabel}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label={`Increase set ${set.setNumber} ${unitLabel}`}
+                              onClick={() =>
+                                updateSet(currentItem.exerciseId, set.setNumber, {
+                                  completedValue: Math.min(300, set.completedValue + 1),
+                                })
+                              }
+                              className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
 
-            {currentIndex < exercises.length - 1 ? (
-              <button
-                type="button"
-                onClick={() => setCurrentIndex((i) => i + 1)}
-                className="pressable inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-5 py-2.5 text-sm font-semibold text-[#111214]"
-              >
-                Next Exercise <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleCompleteWorkout}
-                className="pressable inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-5 py-2.5 text-sm font-semibold text-[#111214]"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                {saving ? 'Saving...' : 'Finish & Save Workout'}
-              </button>
-            )}
-          </div>
-        </Card>
-      )}
+                        {/* RIR + Effort + Large 48px Complete Toggle */}
+                        <div className="flex items-center gap-2 ml-auto">
+                          <div className="flex items-center gap-1 rounded-xl bg-[#15181D] border border-[#262B35] px-2 py-1">
+                            <span className="text-[10px] font-semibold text-[#9CA3AF] mr-0.5">
+                              RIR
+                            </span>
+                            {[0, 1, 2, 3].map((r) => (
+                              <button
+                                key={r}
+                                type="button"
+                                onClick={() =>
+                                  updateSet(currentItem.exerciseId, set.setNumber, { rir: r })
+                                }
+                                className={`pressable w-7 h-8 rounded-lg text-xs font-mono font-semibold ${
+                                  set.rir === r
+                                    ? 'bg-[#A3E635] text-[#0E1013]'
+                                    : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                                }`}
+                              >
+                                {r === 3 ? '3+' : r}
+                              </button>
+                            ))}
+                          </div>
+
+                          <select
+                            aria-label={`Set ${set.setNumber} effort`}
+                            value={set.difficulty}
+                            onChange={(e) =>
+                              updateSet(currentItem.exerciseId, set.setNumber, {
+                                difficulty: e.target.value as DraftSet['difficulty'],
+                              })
+                            }
+                            className="min-h-[44px] rounded-xl bg-[#15181D] border border-[#262B35] px-2.5 text-xs text-[#F3F4F6]"
+                          >
+                            <option value="easy">Easy</option>
+                            <option value="moderate">Moderate</option>
+                            <option value="hard">Hard</option>
+                            <option value="max">Max</option>
+                          </select>
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: motionTokens.scale.press }}
+                            transition={springs.snappy}
+                            onClick={() =>
+                              toggleSetCompleted(
+                                currentItem.exerciseId,
+                                set.setNumber,
+                                currentItem.restSeconds
+                              )
+                            }
+                            aria-label={`Mark set ${set.setNumber} completed`}
+                            className={`cursor-pointer w-12 h-12 rounded-xl flex items-center justify-center border ${
+                              set.completed
+                                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
+                                : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                            }`}
+                          >
+                            <Check className="w-5 h-5 stroke-[2.5]" />
+                          </motion.button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() => addSet(currentItem)}
+                    className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#A3E635] hover:text-[#BEF264] px-3 py-2 rounded-xl hover:bg-[#A3E635]/8"
+                  >
+                    <Plus className="w-4 h-4" /> Add Another Set
+                  </button>
+                </div>
+              )}
+
+              {/* Exercise Navigation */}
+              <div className="flex items-center justify-between pt-3 border-t border-[#222731]">
+                <button
+                  type="button"
+                  disabled={currentIndex === 0}
+                  onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F242D] disabled:opacity-40 px-4 py-2.5 text-sm font-medium text-[#E5E7EB]"
+                >
+                  <ArrowLeft className="w-4 h-4" /> Previous
+                </button>
+
+                {currentIndex < exercises.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((i) => i + 1)}
+                    className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-6 py-2.5 text-sm font-semibold text-[#0E1013]"
+                  >
+                    Next Exercise <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleCompleteWorkout}
+                    className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-6 py-2.5 text-sm font-semibold text-[#0E1013]"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {saving ? 'Saving...' : 'Finish & Save Workout'}
+                  </button>
+                )}
+              </div>
+            </Card>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Session Notes & Difficulty Footer */}
       <Card className="grid sm:grid-cols-2 gap-4">
@@ -783,10 +1079,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={lvl}
                 type="button"
                 onClick={() => setPerceivedDifficulty(lvl)}
-                className={`pressable flex-1 py-2 rounded-lg text-sm font-semibold border ${
+                className={`pressable flex-1 min-h-[44px] rounded-xl text-sm font-semibold border ${
                   perceivedDifficulty === lvl
-                    ? 'bg-[#A3E635] border-[#A3E635] text-[#111214]'
-                    : 'bg-[#14161A] border-[#272B33] text-[#9CA3AF]'
+                    ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
+                    : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
                 }`}
               >
                 {lvl}
@@ -804,7 +1100,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             value={sessionNotes}
             onChange={(e) => setSessionNotes(e.target.value)}
             placeholder="e.g. Push-ups felt crisp with 2 reps in reserve..."
-            className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6] focus:outline-none focus:border-[#A3E635]"
+            className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2 text-sm text-[#F3F4F6]"
           />
         </div>
       </Card>
@@ -834,10 +1130,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={preset}
                 type="button"
                 onClick={() => setSkipReason(preset)}
-                className={`pressable text-xs px-3 py-1.5 rounded-lg border ${
+                className={`pressable min-h-[38px] text-xs px-3 py-1.5 rounded-xl border ${
                   skipReason === preset
                     ? 'bg-[#A3E635]/15 border-[#A3E635]/40 text-[#BEF264]'
-                    : 'bg-[#14161A] border-[#272B33] text-[#9CA3AF]'
+                    : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
                 }`}
               >
                 {preset}
@@ -848,21 +1144,21 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             type="text"
             value={skipReason}
             onChange={(e) => setSkipReason(e.target.value)}
-            className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2.5 text-sm text-[#F3F4F6]"
+            className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2.5 text-sm text-[#F3F4F6]"
             placeholder="Reason for skipping..."
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowSkipModal(false)}
-              className="pressable px-4 py-2 rounded-xl bg-[#232730] text-sm text-[#D1D5DB]"
+              className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleConfirmSkip}
-              className="pressable px-4 py-2 rounded-xl bg-amber-400 text-[#111214] font-semibold text-sm"
+              className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 text-[#0E1013] font-semibold text-sm"
             >
               Confirm Skip
             </button>
@@ -883,7 +1179,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={alt.id}
                 type="button"
                 onClick={() => handleSubstitute(alt)}
-                className="pressable w-full text-left rounded-xl bg-[#14161A] hover:bg-[#1E222A] border border-[#272B33] p-3.5 flex items-center justify-between"
+                className="pressable w-full text-left surface-inset hover:border-[#373E4D] rounded-xl p-3.5 flex items-center justify-between"
               >
                 <div>
                   <p className="text-sm font-semibold text-[#F3F4F6]">{alt.name}</p>
@@ -910,16 +1206,16 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setShowStopConfirm(false)}
-            className="pressable px-4 py-2 rounded-xl bg-[#232730] text-sm text-[#D1D5DB]"
+            className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
           >
             Continue Training
           </button>
           <button
             type="button"
-            onClick={onCancel}
-            className="pressable px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/25 text-sm font-medium"
+            onClick={handleDiscard}
+            className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/25 text-sm font-medium"
           >
-            Discard
+            Discard Draft
           </button>
           <button
             type="button"
@@ -927,9 +1223,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
               setShowStopConfirm(false);
               handleCompleteWorkout();
             }}
-            className="pressable px-4 py-2 rounded-xl bg-[#A3E635] text-[#111214] font-semibold text-sm"
+            className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
           >
-            Save Progress & Finish
+            Save Progress &amp; Finish
           </button>
         </div>
       </Modal>

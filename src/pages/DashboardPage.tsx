@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   Award,
@@ -34,6 +35,7 @@ import {
   useSetLogs,
   useWorkoutSessions,
 } from '../hooks/useAppData';
+import { motionTokens, springs } from '../lib/motionTokens';
 import { evaluateAchievements } from '../services/achievements';
 import {
   calculateBmi,
@@ -54,10 +56,19 @@ import {
   getLocalDateString,
 } from '../utils/dates';
 import { ExerciseDetailModal } from '../components/ExerciseDetailModal';
-import { Badge, Card, EmptyState, Modal, StatTile } from '../components/UiPrimitives';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Modal,
+  PageSkeleton,
+  ProgressRing,
+  StatTile,
+} from '../components/UiPrimitives';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const reduced = useReducedMotion();
   const profile = useProfile();
   const sessions = useWorkoutSessions();
   const setLogs = useSetLogs();
@@ -91,7 +102,6 @@ export const DashboardPage: React.FC = () => {
     [todayNutrition]
   );
 
-  // Bodyweight chart data (chronological, actual saved logs only)
   const weightSeries = useMemo(() => {
     return bodyMeasurements
       .filter((m) => m.weightKg !== null)
@@ -104,7 +114,6 @@ export const DashboardPage: React.FC = () => {
       }));
   }, [bodyMeasurements]);
 
-  // Push-up progression chart (max reps per completed session)
   const pushupSeries = useMemo(() => {
     const bySession = new Map<string, number>();
     for (const l of setLogs) {
@@ -129,11 +138,7 @@ export const DashboardPage: React.FC = () => {
   }, [completedSessions, setLogs, completedSessionIds]);
 
   if (!profile) {
-    return (
-      <div className="py-20 text-center text-sm text-[#9CA3AF]">
-        Loading your Calisthenics 365 workspace...
-      </div>
-    );
+    return <PageSkeleton />;
   }
 
   const currentPhase =
@@ -153,6 +158,7 @@ export const DashboardPage: React.FC = () => {
     bodyMeasurements.find((m) => m.weightKg !== null)?.weightKg ?? profile.weightKg;
   const bmi = calculateBmi(profile.heightCm, latestWeightKg);
   const proteinTarget = calculateProteinTarget(latestWeightKg, profile.proteinTargetOverride);
+  const proteinPct = Math.min(100, Math.round((todayProtein / proteinTarget.min) * 100));
 
   const pushupPr = getExercisePersonalRecord(
     'standard-pushups',
@@ -185,12 +191,52 @@ export const DashboardPage: React.FC = () => {
   const uniqueTrainingDays = new Set(completedSessions.map((s) => s.date)).size;
   const todayRecovery = recoveryLogs.find((r) => r.date === todayStr);
 
+  const kpiCards = [
+    {
+      label: 'Current Weight',
+      value: formatWeight(latestWeightKg, profile.unitSystem),
+      sublabel: `BMI ${bmi.value} (info only)`,
+      accent: false,
+    },
+    {
+      label: 'Push-up PR',
+      value: pushupPr !== null ? `${pushupPr} reps` : '—',
+      sublabel:
+        pushupPr !== null
+          ? 'Logged max in 1 set'
+          : `Baseline: ${profile.pushupBaseline.minimum}–${profile.pushupBaseline.maximum} reps`,
+      accent: pushupPr !== null,
+    },
+    {
+      label: 'Pull-up PR',
+      value: pullupPr !== null ? `${pullupPr} reps` : 'No bar',
+      sublabel: profile.availableEquipment.includes('pull_up_bar')
+        ? pullupPr !== null
+          ? 'Logged max in 1 set'
+          : 'Ready to log'
+        : 'Add bar in Settings',
+      accent: pullupPr !== null,
+    },
+    {
+      label: 'Completed Workouts',
+      value: consistency.totalWorkouts,
+      sublabel: 'All recorded sessions',
+      accent: false,
+    },
+    {
+      label: '7-Day Consistency',
+      value: `${consistency.currentStreakDays} / 7`,
+      sublabel: `${consistency.activeWeeks} active ${consistency.activeWeeks === 1 ? 'week' : 'weeks'}`,
+      accent: consistency.currentStreakDays >= 3,
+    },
+  ];
+
   return (
-    <div className="space-y-6 panel-enter">
+    <div className="space-y-6">
       {/* A. Welcome Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <div className="flex flex-wrap items-center gap-2 mb-2">
+          <div className="flex flex-wrap items-center gap-2 mb-2.5">
             <Badge tone="lime">{currentPhase.name}</Badge>
             <Badge tone="neutral">
               Day {programDay} · Week {programWeek} of 52
@@ -199,41 +245,49 @@ export const DashboardPage: React.FC = () => {
               {uniqueTrainingDays} training {uniqueTrainingDays === 1 ? 'day' : 'days'} completed
             </Badge>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#F3F4F6] tracking-tight">
+          <h1 className="text-4xl sm:text-5xl font-bold uppercase tracking-wide text-[#F3F4F6] leading-none">
             {getGreeting()}, {profile.name}.
           </h1>
-          <p className="text-sm text-[#9CA3AF] mt-1">
+          <p className="text-sm text-[#9CA3AF] mt-1.5">
             {profile.goal} · Home bodyweight progression
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/recovery"
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#181A1E] hover:bg-[#22252C] border border-[#2A2E37] px-3.5 py-2.5 text-xs font-medium text-[#D1D5DB]"
+            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#15181D] hover:bg-[#1E232B] border border-[#262B35] px-3.5 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
           >
             <HeartPulse className="w-4 h-4 text-[#A3E635]" />
             {todayRecovery ? 'Recovery Logged' : 'Daily Check-In'}
           </Link>
           <Link
             to="/nutrition"
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#181A1E] hover:bg-[#22252C] border border-[#2A2E37] px-3.5 py-2.5 text-xs font-medium text-[#D1D5DB]"
+            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#15181D] hover:bg-[#1E232B] border border-[#262B35] px-3.5 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
           >
-            <span className="tabular-nums font-semibold text-[#A3E635]">
-              {todayProtein}g
+            <span className="tabular-nums font-mono font-semibold text-[#A3E635]">
+              {Math.round(todayProtein)}g
             </span>
-            <span>/ {proteinTarget.min}–{proteinTarget.max}g protein</span>
+            <span>
+              / {proteinTarget.min}–{proteinTarget.max}g protein
+            </span>
           </Link>
         </div>
       </div>
 
-      {/* B. Today's Workout Hero + C. Weekly Progress */}
+      {/* B. Athletic Bento Hero: Today's Mission + Dual Animated Rings */}
       <div className="grid lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-7 flex flex-col justify-between bg-[#181A1E] border-[#2C313C]">
+        <Card className="lg:col-span-7 flex flex-col justify-between border-[#2C3340] relative overflow-hidden">
+          {/* Subtle top lime hairline accent */}
+          <div
+            className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#A3E635]/70 via-[#A3E635]/20 to-transparent"
+            aria-hidden="true"
+          />
+
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#A3E635]">
-                Today&apos;s Scheduled Activity · {formatShortDate(todayStr)}
+              <span className="text-xs font-semibold uppercase tracking-widest text-[#A3E635]">
+                Today&apos;s Mission · {formatShortDate(todayStr)}
               </span>
               {todayCompleted ? (
                 <Badge tone="lime">
@@ -241,15 +295,41 @@ export const DashboardPage: React.FC = () => {
                   Completed Today
                 </Badge>
               ) : (
-                <Badge tone="neutral">{todayTemplate.type}</Badge>
+                <Badge tone={todayTemplate.type === 'cardio' ? 'sky' : 'neutral'}>
+                  {todayTemplate.type}
+                </Badge>
               )}
             </div>
 
-            <h2 className="text-2xl font-bold text-[#F3F4F6]">{todayTemplate.name}</h2>
-            <p className="text-sm text-[#9CA3AF] mt-1">{todayTemplate.subtitle}</p>
+            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-wide text-[#F3F4F6] leading-tight">
+              {todayTemplate.name}
+            </h2>
+            <p className="text-xs font-medium text-[#9CA3AF] mt-1">
+              {todayTemplate.subtitle}
+            </p>
             <p className="text-sm text-[#D1D5DB] mt-3 leading-relaxed">
               {todayTemplate.description}
             </p>
+
+            {/* Quick movement preview pills */}
+            {todayTemplate.exercises.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-4">
+                {todayTemplate.exercises.slice(0, 5).map((item) => {
+                  const ex = EXERCISE_MAP[item.exerciseId];
+                  if (!ex) return null;
+                  return (
+                    <button
+                      key={item.exerciseId}
+                      type="button"
+                      onClick={() => setSelectedExercise(ex)}
+                      className="pressable text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#101216] hover:bg-[#1E232B] border border-[#242934] text-[#D1D5DB]"
+                    >
+                      {ex.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-4 mt-4 text-xs text-[#9CA3AF]">
               <span className="inline-flex items-center gap-1.5">
@@ -266,21 +346,21 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#262A34]">
+          <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#222731]">
             {todayTemplate.type !== 'rest' ? (
               <>
                 <button
                   type="button"
                   onClick={() => navigate(`/workouts?start=${todayTemplate.id}`)}
-                  className="pressable inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm px-5 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3 shadow-[0_8px_24px_-10px_rgba(163,230,53,0.65)]"
                 >
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
                   {todayCompleted ? 'Log Another Session' : 'Start Workout'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowWorkoutPreview(true)}
-                  className="pressable inline-flex items-center justify-center gap-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#F3F4F6] font-medium text-sm px-4 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] border border-[#2E3543] text-[#F3F4F6] font-medium text-sm px-4 py-3"
                 >
                   <Eye className="w-4 h-4" />
                   View Exercise Details
@@ -290,14 +370,14 @@ export const DashboardPage: React.FC = () => {
               <>
                 <Link
                   to="/recovery"
-                  className="pressable inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm px-5 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
                 >
                   <HeartPulse className="w-4 h-4" />
                   Log Recovery Check-In
                 </Link>
                 <Link
                   to="/workouts"
-                  className="pressable inline-flex items-center justify-center gap-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#F3F4F6] font-medium text-sm px-4 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#F3F4F6] font-medium text-sm px-4 py-3"
                 >
                   Browse Workouts
                 </Link>
@@ -306,53 +386,48 @@ export const DashboardPage: React.FC = () => {
           </div>
         </Card>
 
-        {/* C. Weekly Progress */}
+        {/* C. Dual Animated SVG Rings + 7-Day Consistency Strip */}
         <Card className="lg:col-span-5 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-bold text-[#F3F4F6]">Weekly Progress</h2>
-              <span className="text-xl font-bold font-display tabular-nums text-[#A3E635]">
-                {weekly.completionPercent}%
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                Weekly &amp; Daily Rings
+              </h2>
+              <span className="text-xs font-mono text-[#9CA3AF]">
+                {weekly.totalCompletedActive}/{weekly.totalPlannedActive} active
               </span>
             </div>
 
-            <div className="w-full h-2 rounded-full bg-[#242830] overflow-hidden mb-4">
-              <div
-                className="h-full bg-[#A3E635] rounded-full transition-all duration-300"
-                style={{ width: `${weekly.completionPercent}%` }}
+            <div className="grid grid-cols-2 gap-4 py-2">
+              <ProgressRing
+                percent={weekly.completionPercent}
+                size={114}
+                strokeWidth={9}
+                color="#A3E635"
+                label="Weekly Plan"
+                valueText={`${weekly.completionPercent}%`}
+                subText={`${weekly.completedStrength}/${weekly.plannedStrength} str · ${weekly.completedCardio}/${weekly.plannedCardio} car`}
               />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
-                <p className="text-[#9CA3AF]">Strength Workouts</p>
-                <p className="text-lg font-bold font-display tabular-nums mt-0.5">
-                  {weekly.completedStrength} / {weekly.plannedStrength}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
-                <p className="text-[#9CA3AF]">Cardio Sessions</p>
-                <p className="text-lg font-bold font-display tabular-nums mt-0.5">
-                  {weekly.completedCardio} / {weekly.plannedCardio}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
-                <p className="text-[#9CA3AF]">Recovery Logged</p>
-                <p className="text-lg font-bold font-display tabular-nums mt-0.5">
-                  {weekly.recoveryDays} {weekly.recoveryDays === 1 ? 'day' : 'days'}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
-                <p className="text-[#9CA3AF]">Planned Active</p>
-                <p className="text-lg font-bold font-display tabular-nums mt-0.5">
-                  {weekly.totalCompletedActive} / {weekly.totalPlannedActive}
-                </p>
-              </div>
+              <Link to="/nutrition" className="pressable rounded-xl focus:outline-none">
+                <ProgressRing
+                  percent={proteinPct}
+                  size={114}
+                  strokeWidth={9}
+                  color="#38BDF8"
+                  label="Today's Protein"
+                  valueText={`${Math.round(todayProtein)}g`}
+                  subText={`of ${proteinTarget.min}–${proteinTarget.max}g`}
+                />
+              </Link>
             </div>
           </div>
 
-          {/* 7-day strip */}
-          <div className="mt-4 pt-3 border-t border-[#242830]">
+          {/* 7-day interactive rhythm strip */}
+          <div className="mt-4 pt-3.5 border-t border-[#222731]">
+            <div className="flex items-center justify-between text-[11px] text-[#9CA3AF] mb-2">
+              <span>This Week (Mon–Sun)</span>
+              <span>{weekly.recoveryDays} recovery logged</span>
+            </div>
             <div className="grid grid-cols-7 gap-1.5">
               {weekly.weekDates.map((d) => {
                 const tpl = getScheduledTemplateForDate(d, profile, overrides);
@@ -362,18 +437,19 @@ export const DashboardPage: React.FC = () => {
                   <Link
                     key={d}
                     to="/calendar"
-                    className={`rounded-lg py-2 px-1 text-center border transition-colors ${
+                    aria-label={`${formatWeekdayShort(d)} ${tpl.name}`}
+                    className={`pressable rounded-xl py-2 px-1 text-center border ${
                       done
-                        ? 'bg-[#A3E635]/15 border-[#A3E635]/35 text-[#BEF264]'
+                        ? 'bg-[#A3E635]/15 border-[#A3E635]/40 text-[#BEF264]'
                         : isToday
-                          ? 'bg-[#232730] border-[#A3E635]/60 text-[#F3F4F6]'
-                          : 'bg-[#14161A] border-[#242830] text-[#9CA3AF]'
+                          ? 'bg-[#1F242D] border-[#A3E635]/65 text-[#F3F4F6]'
+                          : 'bg-[#101216] border-[#212630] text-[#9CA3AF]'
                     }`}
                   >
                     <span className="text-[10px] block font-medium">
                       {formatWeekdayShort(d).slice(0, 2)}
                     </span>
-                    <span className="text-[10px] block mt-0.5 opacity-80">
+                    <span className="text-[11px] font-mono block mt-0.5 font-semibold">
                       {done
                         ? '✓'
                         : tpl.id === 'workout-a'
@@ -394,53 +470,44 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
-      {/* D. Fitness Statistics */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <StatTile
-          label="Current Weight"
-          value={formatWeight(latestWeightKg, profile.unitSystem)}
-          sublabel={`BMI ${bmi.value} (info only)`}
-        />
-        <StatTile
-          label="Push-up PR"
-          value={pushupPr !== null ? `${pushupPr} reps` : '—'}
-          sublabel={
-            pushupPr !== null
-              ? 'Logged max in 1 set'
-              : `Baseline: ${profile.pushupBaseline.minimum}–${profile.pushupBaseline.maximum} reps`
-          }
-          accent={pushupPr !== null}
-        />
-        <StatTile
-          label="Pull-up PR"
-          value={pullupPr !== null ? `${pullupPr} reps` : 'No bar'}
-          sublabel={
-            profile.availableEquipment.includes('pull_up_bar')
-              ? pullupPr !== null
-                ? 'Logged max in 1 set'
-                : 'Ready to log'
-              : 'Add bar in Settings'
-          }
-        />
-        <StatTile
-          label="Completed Workouts"
-          value={consistency.totalWorkouts}
-          sublabel="All recorded sessions"
-        />
-        <StatTile
-          label="7-Day Consistency"
-          value={`${consistency.currentStreakDays} / 7`}
-          sublabel={`${consistency.activeWeeks} active ${consistency.activeWeeks === 1 ? 'week' : 'weeks'}`}
-          accent={consistency.currentStreakDays >= 3}
-        />
-      </div>
+      {/* D. Staggered Fitness Statistics */}
+      <motion.div
+        className="grid grid-cols-2 lg:grid-cols-5 gap-3"
+        initial="hidden"
+        animate="visible"
+        variants={{
+          hidden: {},
+          visible: {
+            transition: {
+              staggerChildren: reduced ? 0 : 0.06,
+            },
+          },
+        }}
+      >
+        {kpiCards.map((tile) => (
+          <motion.div
+            key={tile.label}
+            variants={{
+              hidden: { opacity: 0, y: reduced ? 0 : motionTokens.distance.sm },
+              visible: { opacity: 1, y: 0, transition: springs.gentle },
+            }}
+          >
+            <StatTile
+              label={tile.label}
+              value={tile.value}
+              sublabel={tile.sublabel}
+              accent={tile.accent}
+            />
+          </motion.div>
+        ))}
+      </motion.div>
 
-      {/* E. Progress Visualizations (real data only) */}
+      {/* E. Progress Visualizations (real saved records only) */}
       <div className="grid lg:grid-cols-2 gap-5">
         <Card>
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+              <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
                 <Scale className="w-4 h-4 text-[#A3E635]" />
                 Bodyweight History
               </h2>
@@ -468,9 +535,9 @@ export const DashboardPage: React.FC = () => {
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#181A1E',
-                      border: '1px solid #2D323D',
-                      borderRadius: '10px',
+                      backgroundColor: '#15181D',
+                      border: '1px solid #2C323F',
+                      borderRadius: '12px',
                       fontSize: '12px',
                     }}
                   />
@@ -493,7 +560,7 @@ export const DashboardPage: React.FC = () => {
               action={
                 <Link
                   to="/progress"
-                  className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#F3F4F6]"
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#F3F4F6]"
                 >
                   Record Weigh-In
                 </Link>
@@ -505,7 +572,7 @@ export const DashboardPage: React.FC = () => {
         <Card>
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+              <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#A3E635]" />
                 Push-up Progression
               </h2>
@@ -527,9 +594,9 @@ export const DashboardPage: React.FC = () => {
                   <YAxis stroke="#6B7280" fontSize={11} tickLine={false} width={32} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#181A1E',
-                      border: '1px solid #2D323D',
-                      borderRadius: '10px',
+                      backgroundColor: '#15181D',
+                      border: '1px solid #2C323F',
+                      borderRadius: '12px',
                       fontSize: '12px',
                     }}
                   />
@@ -553,7 +620,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/workouts?start=workout-a')}
-                  className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[#A3E635] text-[#111214]"
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-xl bg-[#A3E635] text-[#0E1013]"
                 >
                   Start Workout A
                 </button>
@@ -567,7 +634,7 @@ export const DashboardPage: React.FC = () => {
       <div className="grid lg:grid-cols-2 gap-5">
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+            <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
               <Award className="w-4 h-4 text-[#A3E635]" />
               Next Strength Milestone
             </h2>
@@ -576,7 +643,7 @@ export const DashboardPage: React.FC = () => {
             </Link>
           </div>
           {nextMilestone ? (
-            <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
+            <div className="surface-inset rounded-xl p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-[#F3F4F6]">
                   {nextMilestone.definition.title}
@@ -587,13 +654,13 @@ export const DashboardPage: React.FC = () => {
                 {nextMilestone.definition.description}
               </p>
               <div className="mt-3">
-                <div className="flex justify-between text-xs text-[#9CA3AF] mb-1">
+                <div className="flex justify-between text-xs text-[#9CA3AF] mb-1.5">
                   <span>{nextMilestone.definition.requirementText}</span>
                   <span className="tabular-nums font-mono text-[#E5E7EB]">
                     {nextMilestone.current} / {nextMilestone.definition.target}
                   </span>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-[#242830] overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-[#222731] overflow-hidden">
                   <div
                     className="h-full bg-[#A3E635] rounded-full"
                     style={{
@@ -616,7 +683,7 @@ export const DashboardPage: React.FC = () => {
 
         <Card>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+            <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#A3E635]" />
               Progression Recommendation
             </h2>
@@ -635,14 +702,14 @@ export const DashboardPage: React.FC = () => {
             </Badge>
           </div>
 
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
+          <div className="surface-inset rounded-xl p-4">
             <p className="text-sm font-semibold text-[#F3F4F6]">
               {highlightedProgression.exerciseName}
             </p>
             <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed">
               {highlightedProgression.reason}
             </p>
-            <p className="text-xs text-[#BEF264] mt-2 font-medium">
+            <p className="text-xs text-[#BEF264] mt-2.5 font-medium">
               Next step: {highlightedProgression.recommendedAction}
             </p>
           </div>
@@ -663,7 +730,7 @@ export const DashboardPage: React.FC = () => {
             return (
               <div
                 key={item.exerciseId}
-                className="flex items-center justify-between gap-3 rounded-xl bg-[#14161A] border border-[#242830] p-3.5"
+                className="surface-inset flex items-center justify-between gap-3 rounded-xl p-3.5"
               >
                 <div>
                   <p className="text-sm font-semibold text-[#F3F4F6]">
@@ -683,7 +750,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedExercise(ex)}
-                  className="pressable text-xs font-medium px-3 py-1.5 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#E5E7EB]"
+                  className="pressable min-h-[40px] text-xs font-medium px-3 py-1.5 rounded-lg bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
                 >
                   Form Guide
                 </button>
@@ -694,7 +761,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowWorkoutPreview(false)}
-              className="pressable px-4 py-2 rounded-xl bg-[#232730] text-sm text-[#D1D5DB]"
+              className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
             >
               Close
             </button>
@@ -704,7 +771,7 @@ export const DashboardPage: React.FC = () => {
                 setShowWorkoutPreview(false);
                 navigate(`/workouts?start=${todayTemplate.id}`);
               }}
-              className="pressable px-4 py-2 rounded-xl bg-[#A3E635] text-[#111214] font-semibold text-sm"
+              className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
             >
               Start Workout
             </button>

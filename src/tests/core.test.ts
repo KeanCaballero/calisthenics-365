@@ -2,15 +2,19 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { getAdaptedTemplates } from '../data/program';
 import { CalisthenicsDB, createDefaultProfile, initializeDatabase } from '../db/database';
+import { evaluateAchievements } from '../services/achievements';
 import { validateBackupPayload } from '../services/backup';
 import {
   calculateBmi,
   calculateProteinTarget,
+  calculateReadinessScore,
+  formatHeight,
+  formatWeight,
   getScheduledTemplateForDate,
   getWeeklySummary,
 } from '../services/metrics';
 import { evaluateExerciseProgression } from '../services/progression';
-import type { RecoveryLog, SetLog, WorkoutSession } from '../types';
+import type { RecoveryLog, ScheduleOverride, SetLog, WorkoutSession } from '../types';
 
 describe('Calisthenics 365 Core Domain & Persistence', () => {
   it('prepopulates Kean profile with accurate BMI (~19.7) and protein range (90-110g)', () => {
@@ -27,11 +31,15 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
 
     const protein = calculateProteinTarget(profile.weightKg);
     expect(protein).toEqual({ min: 90, max: 110 });
+
+    expect(formatWeight(55, 'metric')).toBe('55 kg');
+    expect(formatWeight(55, 'imperial')).toBe('121.3 lb');
+    expect(formatHeight(167, 'metric')).toBe('167 cm');
+    expect(formatHeight(167, 'imperial')).toBe(`5'6"`);
   });
 
-  it('schedules Week 1 (A/B/A) and alternates Week 2 (B/A/B) with cardio and rest days', () => {
+  it('schedules Week 1 (A/B/A), alternates Week 2 (B/A/B), and honors ScheduleOverrides', () => {
     const profile = createDefaultProfile('2026-01-05'); // Monday
-    // Week 1: Mon=A, Tue=Cardio, Wed=B, Thu=Recovery, Fri=A, Sat=Cardio, Sun=Rest
     expect(getScheduledTemplateForDate('2026-01-05', profile).id).toBe('workout-a');
     expect(getScheduledTemplateForDate('2026-01-06', profile).id).toBe('cardio-walk');
     expect(getScheduledTemplateForDate('2026-01-07', profile).id).toBe('workout-b');
@@ -44,6 +52,19 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     expect(getScheduledTemplateForDate('2026-01-12', profile).id).toBe('workout-b');
     expect(getScheduledTemplateForDate('2026-01-14', profile).id).toBe('workout-a');
     expect(getScheduledTemplateForDate('2026-01-16', profile).id).toBe('workout-b');
+
+    // Reschedule override
+    const overrides: ScheduleOverride[] = [
+      {
+        id: 'ovr-2026-01-05',
+        date: '2026-01-05',
+        templateId: 'active-recovery',
+        createdAt: '2026-01-05T00:00:00Z',
+      },
+    ];
+    expect(getScheduledTemplateForDate('2026-01-05', profile, overrides).id).toBe(
+      'active-recovery'
+    );
   });
 
   it('adapts workout templates when a pull-up bar is added in equipment', () => {
@@ -96,7 +117,6 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
       },
     ];
 
-    // 3 sets of 6 push-ups with RIR 2 across 2 sessions -> Progress!
     const strongSets: SetLog[] = ['s1', 's2'].flatMap((sid) =>
       [1, 2, 3].map((num) => ({
         id: `${sid}-${num}`,
@@ -123,7 +143,6 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     expect(progressEval.decision).toBe('Progress');
     expect(progressEval.nextVariationName).toBe('Slow-Tempo Push-ups (3-1-1)');
 
-    // Fatigue / sharp pain -> Recover!
     const tiredRecovery: RecoveryLog[] = [
       {
         id: 'r1',
@@ -149,6 +168,71 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
       profile
     );
     expect(recoverEval.decision).toBe('Recover');
+  });
+
+  it('computes transparent Readiness Score and enforces sharp-pain safety cap', () => {
+    const optimal = calculateReadinessScore({
+      sleepHours: 8,
+      energyLevel: 5,
+      sorenessLevel: 1,
+      waterLiters: 2.5,
+      sharpPainReported: false,
+    });
+    expect(optimal.score).toBe(100);
+    expect(optimal.label).toBe('Optimal');
+
+    const painGuard = calculateReadinessScore({
+      sleepHours: 8,
+      energyLevel: 5,
+      sorenessLevel: 1,
+      waterLiters: 2.5,
+      sharpPainReported: true,
+    });
+    expect(painGuard.score).toBe(25);
+    expect(painGuard.label).toBe('Recover');
+  });
+
+  it('unlocks achievements strictly from real recorded performance', () => {
+    const profile = createDefaultProfile('2026-01-05');
+    const emptyEval = evaluateAchievements(profile, [], [], []);
+    expect(emptyEval.filter((a) => a.unlocked)).toHaveLength(0);
+
+    const session: WorkoutSession = {
+      id: 's1',
+      templateId: 'workout-a',
+      templateName: 'Workout A',
+      type: 'strength',
+      date: '2026-01-05',
+      startedAt: '2026-01-05T08:00:00Z',
+      completedAt: '2026-01-05T08:30:00Z',
+      durationSeconds: 1800,
+      status: 'completed',
+      perceivedDifficulty: 3,
+      notes: '',
+      skippedExercises: [],
+      substitutedExercises: [],
+    };
+    const pushupSet: SetLog = {
+      id: 'set-1',
+      sessionId: 's1',
+      exerciseId: 'standard-pushups',
+      setNumber: 1,
+      plannedTarget: 6,
+      completedValue: 10,
+      rir: 2,
+      completed: true,
+      difficulty: 'moderate',
+      notes: '',
+      createdAt: '2026-01-05T08:15:00Z',
+    };
+
+    const unlocked = evaluateAchievements(profile, [session], [pushupSet], []).filter(
+      (a) => a.unlocked
+    );
+    const ids = unlocked.map((u) => u.definition.id);
+    expect(ids).toContain('first-workout');
+    expect(ids).toContain('pushups-10');
+    expect(ids).not.toContain('pushups-20');
   });
 
   it('persists profile and sessions in IndexedDB and validates JSON backups', async () => {

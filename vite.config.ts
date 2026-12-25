@@ -13,9 +13,10 @@ export default defineConfig({
       manifest: {
         name: 'Calisthenics 365',
         short_name: 'Cali 365',
-        description: 'Your Body. Your Progress. Your Journey. Personalized 365-day bodyweight fitness & progression companion.',
-        theme_color: '#111214',
-        background_color: '#111214',
+        description:
+          'Your Body. Your Progress. Your Journey. Personalized 365-day bodyweight fitness & progression companion.',
+        theme_color: '#0E1013',
+        background_color: '#0E1013',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -39,4 +40,17 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-motion': ['motion'],
+          'vendor-charts': ['recharts'],
+          'vendor-supabase': ['@supabase/supabase-js'],
+          'vendor-dexie': ['dexie', 'dexie-react-hooks'],
+        },
+      },
+    },
+  },
 });

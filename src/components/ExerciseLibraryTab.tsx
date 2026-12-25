@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Lock, Search } from 'lucide-react';
 import { EXERCISE_MAP, EXERCISES } from '../data/exercises';
+import { useDebounce } from '../hooks/useDebounce';
 import type { EquipmentItem, Exercise, ExerciseCategory } from '../types';
 import { ExerciseDetailModal } from './ExerciseDetailModal';
 import { ExerciseIllustration } from './ExerciseIllustration';
@@ -27,12 +28,13 @@ interface Props {
 
 export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounce(query, 180);
   const [category, setCategory] = useState<'All' | ExerciseCategory>('All');
   const [showEquipmentDependent, setShowEquipmentDependent] = useState(false);
   const [selected, setSelected] = useState<Exercise | null>(null);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     return EXERCISES.filter((ex) => {
       const hasEquipment = ex.equipmentRequired.every((eq) =>
         availableEquipment.includes(eq)
@@ -46,7 +48,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
         ex.primaryMuscles.some((m) => m.toLowerCase().includes(q))
       );
     });
-  }, [query, category, showEquipmentDependent, availableEquipment]);
+  }, [debouncedQuery, category, showEquipmentDependent, availableEquipment]);
 
   return (
     <div className="space-y-4">
@@ -58,11 +60,11 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search exercises or muscles..."
-            className="w-full rounded-xl bg-[#181A1E] border border-[#272B33] pl-10 pr-4 py-2.5 text-sm text-[#F3F4F6] placeholder:text-[#6B7280] focus:outline-none focus:border-[#A3E635]"
+            className="w-full min-h-[44px] rounded-xl bg-[#15181D] border border-[#262B35] pl-10 pr-4 py-2.5 text-sm text-[#F3F4F6] placeholder:text-[#6B7280]"
           />
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-[#9CA3AF] cursor-pointer select-none">
+        <label className="inline-flex items-center gap-2.5 text-xs text-[#9CA3AF] cursor-pointer select-none min-h-[44px]">
           <input
             type="checkbox"
             checked={showEquipmentDependent}
@@ -80,10 +82,10 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
             key={cat}
             type="button"
             onClick={() => setCategory(cat)}
-            className={`pressable shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+            className={`pressable shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium border ${
               category === cat
-                ? 'bg-[#A3E635] border-[#A3E635] text-[#111214] font-semibold'
-                : 'bg-[#181A1E] border-[#272B33] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] font-semibold'
+                : 'bg-[#15181D] border-[#262B35] text-[#9CA3AF] hover:text-[#F3F4F6]'
             }`}
           >
             {cat}
@@ -98,10 +100,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
             (eq) => !availableEquipment.includes(eq)
           );
           return (
-            <Card
-              key={ex.id}
-              className="hover-lift flex flex-col justify-between gap-3 p-4"
-            >
+            <Card key={ex.id} className="hover-lift flex flex-col justify-between gap-3 p-4">
               <div className="space-y-3">
                 <ExerciseIllustration kind={ex.illustrationKey} className="w-full h-32" />
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -125,9 +124,9 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
               <button
                 type="button"
                 onClick={() => setSelected(ex)}
-                className="pressable w-full rounded-xl bg-[#232730] hover:bg-[#2C313D] text-xs font-semibold text-[#F3F4F6] py-2.5"
+                className="pressable w-full min-h-[42px] rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6] py-2.5"
               >
-                View Technique & Variations
+                View Technique &amp; Variations
               </button>
             </Card>
           );

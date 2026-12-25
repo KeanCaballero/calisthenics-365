@@ -22,16 +22,18 @@ import { evaluateAchievements, syncAchievementsToDb } from '../services/achievem
 import { evaluateKeyProgressions } from '../services/progression';
 import type { PhaseId } from '../types';
 import { formatShortDate } from '../utils/dates';
-import { Badge, Card, SectionHeader } from '../components/UiPrimitives';
+import { useToast } from '../components/ToastProvider';
+import { Badge, Card, PageSkeleton, SectionHeader } from '../components/UiPrimitives';
 
 export const ProgramPage: React.FC = () => {
+  const { showToast } = useToast();
   const profile = useProfile();
   const sessions = useWorkoutSessions();
   const setLogs = useSetLogs();
   const recoveryLogs = useRecoveryLogs();
   const achievementRecords = useAchievementRecords();
 
-  if (!profile) return null;
+  if (!profile) return <PageSkeleton />;
 
   const progressions = evaluateKeyProgressions(
     sessions,
@@ -51,7 +53,7 @@ export const ProgramPage: React.FC = () => {
     (s) => s.status === 'completed' && s.type === 'strength'
   ).length;
 
-  const handleSetPhase = async (phaseId: PhaseId) => {
+  const handleSetPhase = async (phaseId: PhaseId, phaseName: string) => {
     await db.profile.update('default', {
       currentPhaseId: phaseId,
       updatedAt: new Date().toISOString(),
@@ -60,24 +62,59 @@ export const ProgramPage: React.FC = () => {
     if (updatedProfile) {
       await syncAchievementsToDb(updatedProfile, sessions, setLogs);
     }
+    showToast({ message: `Active phase updated to ${phaseName}`, tone: 'lime' });
   };
 
   return (
-    <div className="space-y-8 panel-enter">
+    <div className="space-y-8">
       <SectionHeader
         title="365-Day Training Program"
         subtitle="Four progressive bodyweight phases. Phases are skill and strength frameworks—not automatic deadlines. Advance only when your technique and performance are ready."
       />
 
+      {/* Visual 4-Phase Journey Stepper */}
+      <Card className="p-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {PROGRAM_PHASES.map((phase) => {
+            const isActive = phase.id === profile.currentPhaseId;
+            const isPast = phase.order < currentPhaseOrder;
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                onClick={() => handleSetPhase(phase.id, phase.shortName)}
+                className={`pressable text-left rounded-xl p-3 border ${
+                  isActive
+                    ? 'bg-[#A3E635]/12 border-[#A3E635]/50'
+                    : isPast
+                      ? 'bg-[#10161B] border-sky-500/30'
+                      : 'bg-[#101216] border-[#222731] hover:border-[#373E4D]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#9CA3AF]">
+                    Phase 0{phase.order} · {phase.durationLabel}
+                  </span>
+                  {isActive && <span className="w-2 h-2 rounded-full bg-[#A3E635]" />}
+                </div>
+                <p className="font-display text-lg font-bold uppercase tracking-wide text-[#F3F4F6] mt-1">
+                  {phase.shortName}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
       {/* Rule-Based Progression Engine */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#F3F4F6] flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#A3E635]" />
             Live Progressive Overload Engine
           </h2>
           <span className="text-xs text-[#9CA3AF]">
-            Based on your actual completed sessions
+            Based strictly on your completed workout history &amp; recovery logs
           </span>
         </div>
 
@@ -92,7 +129,7 @@ export const ProgramPage: React.FC = () => {
                     ? 'amber'
                     : 'neutral';
             return (
-              <Card key={item.exerciseId} className="space-y-2.5 p-4">
+              <Card key={item.exerciseId} className="hover-lift space-y-2.5 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[#F3F4F6]">{item.exerciseName}</h3>
@@ -103,7 +140,7 @@ export const ProgramPage: React.FC = () => {
                   <Badge tone={tone}>{item.decision}</Badge>
                 </div>
                 <p className="text-xs text-[#D1D5DB] leading-relaxed">{item.reason}</p>
-                <p className="text-xs text-[#BEF264] font-medium pt-1 border-t border-[#242830]">
+                <p className="text-xs text-[#BEF264] font-medium pt-2 border-t border-[#222731]">
                   {item.recommendedAction}
                 </p>
               </Card>
@@ -115,7 +152,7 @@ export const ProgramPage: React.FC = () => {
       {/* Four Phases Roadmap */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#F3F4F6] flex items-center gap-2">
+          <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
             <Compass className="w-5 h-5 text-[#A3E635]" />
             Program Phases
           </h2>
@@ -130,12 +167,12 @@ export const ProgramPage: React.FC = () => {
               <Card
                 key={phase.id}
                 className={`space-y-4 ${
-                  isActive ? 'border-[#A3E635]/45 bg-[#191D1A]' : ''
+                  isActive ? 'border-[#A3E635]/45 bg-[#161B17]' : ''
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <div className="flex flex-wrap items-center gap-2 mb-1.5">
                       <Badge tone={isActive ? 'lime' : isPast ? 'sky' : 'neutral'}>
                         {isActive
                           ? 'Active Phase'
@@ -145,15 +182,17 @@ export const ProgramPage: React.FC = () => {
                       </Badge>
                       <span className="text-xs text-[#9CA3AF]">{phase.durationLabel}</span>
                     </div>
-                    <h3 className="text-xl font-bold text-[#F3F4F6]">{phase.name}</h3>
+                    <h3 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                      {phase.name}
+                    </h3>
                     <p className="text-sm text-[#D1D5DB] mt-1">{phase.goal}</p>
                   </div>
 
                   {!isActive && (
                     <button
                       type="button"
-                      onClick={() => handleSetPhase(phase.id)}
-                      className="pressable px-3.5 py-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-xs font-semibold text-[#F3F4F6]"
+                      onClick={() => handleSetPhase(phase.id, phase.shortName)}
+                      className="pressable min-h-[42px] px-4 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6]"
                     >
                       {isPast ? 'Return to Phase' : 'Set as Active Phase'}
                     </button>
@@ -170,9 +209,9 @@ export const ProgramPage: React.FC = () => {
                 )}
 
                 <div className="grid md:grid-cols-2 gap-4">
-                  <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
+                  <div className="surface-inset rounded-xl p-4">
                     <h4 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF] mb-2">
-                      Objectives & Unlock Criteria
+                      Objectives &amp; Unlock Criteria
                     </h4>
                     <ul className="space-y-1.5 text-xs text-[#D1D5DB]">
                       {phase.objectives.map((obj, idx) => (
@@ -182,7 +221,7 @@ export const ProgramPage: React.FC = () => {
                         </li>
                       ))}
                     </ul>
-                    <div className="mt-3 pt-3 border-t border-[#242830]">
+                    <div className="mt-3 pt-3 border-t border-[#222731]">
                       <p className="text-[11px] font-semibold text-[#9CA3AF] mb-1">
                         Readiness Benchmarks:
                       </p>
@@ -194,7 +233,7 @@ export const ProgramPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
+                  <div className="surface-inset rounded-xl p-4">
                     <h4 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF] mb-2 flex items-center gap-1.5">
                       <TrendingUp className="w-3.5 h-3.5 text-[#A3E635]" />
                       Progression Pathways
@@ -208,7 +247,7 @@ export const ProgramPage: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-1 mt-1 text-[11px] text-[#9CA3AF]">
                             {track.path.map((step, i) => (
                               <React.Fragment key={step}>
-                                <span className="px-2 py-0.5 rounded bg-[#1E222A] text-[#D1D5DB]">
+                                <span className="px-2 py-0.5 rounded bg-[#1B1F26] text-[#D1D5DB]">
                                   {step}
                                 </span>
                                 {i < track.path.length - 1 && (
@@ -231,9 +270,9 @@ export const ProgramPage: React.FC = () => {
       {/* Achievements & Milestones */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#F3F4F6] flex items-center gap-2">
+          <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
             <Award className="w-5 h-5 text-[#A3E635]" />
-            Achievements & Milestones
+            Achievements &amp; Milestones
           </h2>
           <Badge tone="lime">
             {achievements.filter((a) => a.unlocked).length} / {achievements.length} Unlocked
@@ -250,7 +289,7 @@ export const ProgramPage: React.FC = () => {
               <Card
                 key={item.definition.id}
                 className={`p-4 space-y-2.5 ${
-                  item.unlocked ? 'border-[#A3E635]/35 bg-[#191E19]' : 'opacity-90'
+                  item.unlocked ? 'border-[#A3E635]/35 bg-[#161B17]' : 'opacity-90'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -278,7 +317,7 @@ export const ProgramPage: React.FC = () => {
                       {item.current}/{item.definition.target}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-[#242830] overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-[#222731] overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
                         item.unlocked ? 'bg-[#A3E635]' : 'bg-[#4B5563]'

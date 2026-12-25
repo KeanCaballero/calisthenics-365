@@ -5,6 +5,7 @@ import {
   Download,
   Save,
   ShieldCheck,
+  Smartphone,
   Upload,
 } from 'lucide-react';
 import { db } from '../db/database';
@@ -19,7 +20,14 @@ import { calculateBmi, calculateProteinTarget } from '../services/metrics';
 import type { BackupPayload, EquipmentItem, ExperienceLevel } from '../types';
 import { formatShortDate } from '../utils/dates';
 import { CloudSyncCard } from '../components/CloudSyncCard';
-import { Badge, Card, Modal, SectionHeader } from '../components/UiPrimitives';
+import { useToast } from '../components/ToastProvider';
+import {
+  Badge,
+  Card,
+  Modal,
+  PageSkeleton,
+  SectionHeader,
+} from '../components/UiPrimitives';
 
 const EQUIPMENT_OPTIONS: { id: EquipmentItem; label: string; impact: string }[] = [
   {
@@ -60,6 +68,7 @@ const DAY_LABELS = [
 ];
 
 export const SettingsPage: React.FC = () => {
+  const { showToast } = useToast();
   const profile = useProfile();
 
   const [name, setName] = useState('');
@@ -77,11 +86,9 @@ export const SettingsPage: React.FC = () => {
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [appearance, setAppearance] = useState<'dark' | 'oled'>('dark');
 
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
 
-  // Import confirmation modal state
   const [pendingImport, setPendingImport] = useState<{
     payload: BackupPayload;
     summary: {
@@ -111,7 +118,7 @@ export const SettingsPage: React.FC = () => {
     setAppearance(profile.appearance);
   }, [profile]);
 
-  if (!profile) return null;
+  if (!profile) return <PageSkeleton />;
 
   const bmi = calculateBmi(heightCm, weightKg);
   const proteinTarget = calculateProteinTarget(weightKg);
@@ -153,10 +160,10 @@ export const SettingsPage: React.FC = () => {
       updatedAt: new Date().toISOString(),
     });
 
-    setSaveMessage(
-      'Profile and preferences saved. All previous workout history has been preserved.'
-    );
-    window.setTimeout(() => setSaveMessage(null), 4000);
+    showToast({
+      message: 'Preferences saved · workout history preserved',
+      tone: 'lime',
+    });
   };
 
   const handleExport = async () => {
@@ -164,7 +171,7 @@ export const SettingsPage: React.FC = () => {
     const payload = await createBackupPayload();
     downloadJsonFile(payload);
     setBackupMessage('JSON backup downloaded successfully.');
-    window.setTimeout(() => setBackupMessage(null), 4000);
+    showToast({ message: 'JSON backup exported to your device', tone: 'lime' });
   };
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -183,7 +190,9 @@ export const SettingsPage: React.FC = () => {
         }
         setPendingImport({ payload: check.payload, summary: check.summary });
       } catch {
-        setBackupError('Could not parse JSON file. Ensure you selected a valid Calisthenics 365 backup.');
+        setBackupError(
+          'Could not parse JSON file. Ensure you selected a valid Calisthenics 365 backup.'
+        );
       }
     };
     reader.readAsText(file);
@@ -194,26 +203,28 @@ export const SettingsPage: React.FC = () => {
     if (!pendingImport) return;
     await importBackupPayload(pendingImport.payload, mode);
     setPendingImport(null);
-    setBackupMessage(
+    const msg =
       mode === 'replace'
         ? 'Backup restored (existing data replaced).'
-        : 'Backup merged cleanly with duplicate prevention.'
-    );
-    window.setTimeout(() => setBackupMessage(null), 5000);
+        : 'Backup merged cleanly with duplicate prevention.';
+    setBackupMessage(msg);
+    showToast({ message: msg, tone: 'lime' });
   };
 
   return (
-    <div className="space-y-6 panel-enter">
+    <div className="space-y-6">
       <SectionHeader
         title="Settings & Personalization"
-        subtitle="Update your profile, equipment, weekly training days, and local JSON backups. Updating profile details never deletes your workout history."
+        subtitle="Update your profile, equipment, weekly training days, optional cloud sync, and local JSON backups. Updating profile details never deletes your workout history."
       />
 
       <form onSubmit={handleSaveProfile} className="space-y-6">
         <div className="grid lg:grid-cols-12 gap-5">
           {/* Personal Profile */}
           <Card className="lg:col-span-7 space-y-4">
-            <h2 className="text-base font-bold text-[#F3F4F6]">Personal Profile</h2>
+            <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+              Personal Profile
+            </h2>
 
             <div className="grid sm:grid-cols-2 gap-3.5">
               <div>
@@ -222,7 +233,7 @@ export const SettingsPage: React.FC = () => {
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
               <div>
@@ -231,7 +242,7 @@ export const SettingsPage: React.FC = () => {
                   type="number"
                   value={age}
                   onChange={(e) => setAge(Number(e.target.value))}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
               <div>
@@ -240,7 +251,7 @@ export const SettingsPage: React.FC = () => {
                   type="number"
                   value={heightCm}
                   onChange={(e) => setHeightCm(Number(e.target.value))}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
               <div>
@@ -250,12 +261,12 @@ export const SettingsPage: React.FC = () => {
                   step="0.1"
                   value={weightKg}
                   onChange={(e) => setWeightKg(Number(e.target.value))}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="surface-inset rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
                 <span className="text-[#9CA3AF]">Calculated BMI (informational only): </span>
                 <strong className="text-[#F3F4F6] font-mono">{bmi.value}</strong>
@@ -275,7 +286,7 @@ export const SettingsPage: React.FC = () => {
                 type="text"
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
-                className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
               />
             </div>
 
@@ -285,7 +296,7 @@ export const SettingsPage: React.FC = () => {
                 <select
                   value={experience}
                   onChange={(e) => setExperience(e.target.value as ExperienceLevel)}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 >
                   <option value="Beginner">Beginner</option>
                   <option value="Intermediate">Intermediate</option>
@@ -298,7 +309,7 @@ export const SettingsPage: React.FC = () => {
                   type="text"
                   value={trainingLocation}
                   onChange={(e) => setTrainingLocation(e.target.value)}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
               <div>
@@ -309,7 +320,7 @@ export const SettingsPage: React.FC = () => {
                   type="number"
                   value={preferredDuration}
                   onChange={(e) => setPreferredDuration(Number(e.target.value))}
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
             </div>
@@ -318,7 +329,9 @@ export const SettingsPage: React.FC = () => {
           {/* Equipment & Schedule */}
           <Card className="lg:col-span-5 space-y-5">
             <div>
-              <h2 className="text-base font-bold text-[#F3F4F6]">Available Equipment</h2>
+              <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                Available Equipment
+              </h2>
               <p className="text-xs text-[#9CA3AF] mt-0.5">
                 Adding equipment automatically updates compatible workouts and substitutions.
               </p>
@@ -331,7 +344,7 @@ export const SettingsPage: React.FC = () => {
                       className={`flex items-start gap-2.5 rounded-xl p-2.5 border cursor-pointer ${
                         checked
                           ? 'bg-[#A3E635]/10 border-[#A3E635]/40'
-                          : 'bg-[#14161A] border-[#242830]'
+                          : 'bg-[#101216] border-[#212630]'
                       }`}
                     >
                       <input
@@ -362,10 +375,10 @@ export const SettingsPage: React.FC = () => {
                       key={d.day}
                       type="button"
                       onClick={() => toggleWorkoutDay(d.day)}
-                      className={`pressable py-2 rounded-lg text-xs font-semibold border ${
+                      className={`pressable min-h-[40px] py-2 rounded-xl text-xs font-semibold border ${
                         active
-                          ? 'bg-[#A3E635] border-[#A3E635] text-[#111214]'
-                          : 'bg-[#14161A] border-[#272B33] text-[#9CA3AF]'
+                          ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
+                          : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
                       }`}
                     >
                       {d.label}
@@ -384,7 +397,7 @@ export const SettingsPage: React.FC = () => {
             <select
               value={unitSystem}
               onChange={(e) => setUnitSystem(e.target.value as 'metric' | 'imperial')}
-              className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
             >
               <option value="metric">Metric (kg, cm)</option>
               <option value="imperial">Imperial (lb, ft/in)</option>
@@ -399,7 +412,7 @@ export const SettingsPage: React.FC = () => {
               value={calorieTarget}
               onChange={(e) => setCalorieTarget(e.target.value)}
               placeholder="Maintenance (unset)"
-              className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
             />
           </div>
           <div>
@@ -407,13 +420,13 @@ export const SettingsPage: React.FC = () => {
             <select
               value={appearance}
               onChange={(e) => setAppearance(e.target.value as 'dark' | 'oled')}
-              className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
             >
               <option value="dark">Charcoal Dark (Default)</option>
               <option value="oled">Deep OLED Black</option>
             </select>
           </div>
-          <label className="flex items-center gap-2 text-xs text-[#D1D5DB] pb-2 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#D1D5DB] min-h-[44px] cursor-pointer">
             <input
               type="checkbox"
               checked={notificationsEnabled}
@@ -424,18 +437,10 @@ export const SettingsPage: React.FC = () => {
           </label>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            {saveMessage && (
-              <p className="text-xs text-[#BEF264] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                {saveMessage}
-              </p>
-            )}
-          </div>
+        <div className="flex justify-end">
           <button
             type="submit"
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm px-5 py-3"
+            className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
           >
             <Save className="w-4 h-4" /> Save Preferences
           </button>
@@ -446,17 +451,17 @@ export const SettingsPage: React.FC = () => {
       <CloudSyncCard />
 
       {/* Local Data Safety & JSON Backups */}
-      <Card className="space-y-4 border-[#2D323D]">
+      <Card className="space-y-4 border-[#2C323F]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+            <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#A3E635]" />
-              Local-First Data & JSON Backups
+              Local-First Data &amp; JSON Backups
             </h2>
             <p className="text-xs text-[#9CA3AF] mt-1 max-w-2xl">
               All personal fitness records live locally in your browser&apos;s IndexedDB and are
-              never sent to external servers. Export a JSON backup periodically to keep your
-              365-day history safe across devices.
+              never sent to external servers unless you opt in to Cloud Sync above. Export a JSON
+              backup periodically to keep your 365-day history safe across devices.
             </p>
           </div>
           <Badge tone={profile.lastBackupAt ? 'lime' : 'amber'}>
@@ -470,12 +475,12 @@ export const SettingsPage: React.FC = () => {
           <button
             type="button"
             onClick={handleExport}
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#F3F4F6] font-semibold text-sm px-4 py-2.5"
+            className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#F3F4F6] font-semibold text-sm px-4 py-2.5"
           >
             <Download className="w-4 h-4 text-[#A3E635]" /> Export JSON Backup
           </button>
 
-          <label className="pressable inline-flex items-center gap-2 rounded-xl bg-[#14161A] hover:bg-[#1E222A] border border-[#2C313D] text-[#E5E7EB] font-semibold text-sm px-4 py-2.5 cursor-pointer">
+          <label className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#101216] hover:bg-[#1A1E25] border border-[#2C323F] text-[#E5E7EB] font-semibold text-sm px-4 py-2.5 cursor-pointer">
             <Upload className="w-4 h-4 text-[#A3E635]" /> Import JSON Backup
             <input
               type="file"
@@ -500,6 +505,24 @@ export const SettingsPage: React.FC = () => {
         )}
       </Card>
 
+      {/* Install PWA & Offline Readiness Guide */}
+      <Card className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
+            <Smartphone className="w-5 h-5 text-[#A3E635]" />
+            Install as Offline App (PWA)
+          </h2>
+          <p className="text-xs text-[#9CA3AF] max-w-2xl leading-relaxed">
+            Calisthenics 365 caches all assets and workouts for offline use. On{' '}
+            <strong className="text-[#E5E7EB]">iPhone/iPad (Safari)</strong>, tap{' '}
+            <em>Share → Add to Home Screen</em>. On{' '}
+            <strong className="text-[#E5E7EB]">Android / Chrome / Edge</strong>, tap{' '}
+            <em>Install App</em> from the top banner or browser menu.
+          </p>
+        </div>
+        <Badge tone="lime">Offline Ready</Badge>
+      </Card>
+
       {/* Import Confirmation Modal */}
       <Modal
         open={Boolean(pendingImport)}
@@ -510,31 +533,31 @@ export const SettingsPage: React.FC = () => {
         {pendingImport && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
+              <div className="surface-inset rounded-xl p-3">
                 <span className="text-[#9CA3AF] block">Workouts</span>
                 <strong className="text-base font-mono text-[#F3F4F6]">
                   {pendingImport.summary.sessions}
                 </strong>
               </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
+              <div className="surface-inset rounded-xl p-3">
                 <span className="text-[#9CA3AF] block">Set Logs</span>
                 <strong className="text-base font-mono text-[#F3F4F6]">
                   {pendingImport.summary.setLogs}
                 </strong>
               </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
+              <div className="surface-inset rounded-xl p-3">
                 <span className="text-[#9CA3AF] block">Body Logs</span>
                 <strong className="text-base font-mono text-[#F3F4F6]">
                   {pendingImport.summary.measurements}
                 </strong>
               </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
+              <div className="surface-inset rounded-xl p-3">
                 <span className="text-[#9CA3AF] block">Nutrition</span>
                 <strong className="text-base font-mono text-[#F3F4F6]">
                   {pendingImport.summary.nutrition}
                 </strong>
               </div>
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3">
+              <div className="surface-inset rounded-xl p-3">
                 <span className="text-[#9CA3AF] block">Recovery</span>
                 <strong className="text-base font-mono text-[#F3F4F6]">
                   {pendingImport.summary.recovery}
@@ -551,21 +574,21 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPendingImport(null)}
-                className="pressable px-4 py-2 rounded-xl bg-[#232730] text-sm text-[#D1D5DB]"
+                className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmImport('merge')}
-                className="pressable px-4 py-2 rounded-xl bg-[#A3E635] text-[#111214] font-semibold text-sm"
+                className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
               >
                 Merge (Safe)
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmImport('replace')}
-                className="pressable px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold text-sm"
+                className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold text-sm"
               >
                 Replace All Data
               </button>

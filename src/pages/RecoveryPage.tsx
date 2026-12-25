@@ -1,18 +1,27 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Droplets,
   HeartPulse,
+  Minus,
   Moon,
+  Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useRecoveryLogs } from '../hooks/useAppData';
+import { calculateReadinessScore } from '../services/metrics';
 import type { RecoveryLog, RecoveryStatus } from '../types';
 import { formatShortDate, getLocalDateString } from '../utils/dates';
-import { Badge, Card, EmptyState, SectionHeader } from '../components/UiPrimitives';
+import { useToast } from '../components/ToastProvider';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ProgressRing,
+  SectionHeader,
+} from '../components/UiPrimitives';
 
 const STATUS_OPTIONS: { value: RecoveryStatus; label: string; desc: string }[] = [
   { value: 'feeling_good', label: 'Feeling good', desc: 'Rested and ready for full sets' },
@@ -62,19 +71,19 @@ function getRecoverySuggestion(log: {
 }
 
 export const RecoveryPage: React.FC = () => {
+  const { showToast } = useToast();
   const logs = useRecoveryLogs();
   const [date, setDate] = useState(getLocalDateString());
   const [sleepHours, setSleepHours] = useState(7.5);
   const [energyLevel, setEnergyLevel] = useState<1 | 2 | 3 | 4 | 5>(4);
   const [sorenessLevel, setSorenessLevel] = useState<1 | 2 | 3 | 4 | 5>(2);
   const [status, setStatus] = useState<RecoveryStatus>('feeling_good');
-  const [waterLiters, setWaterLiters] = useState(2.2);
+  const [waterLiters, setWaterLiters] = useState(2.25);
   const [mood, setMood] = useState('Focused');
   const [mobilityCompleted, setMobilityCompleted] = useState(false);
   const [markedRecoveryDay, setMarkedRecoveryDay] = useState(false);
   const [sharpPainReported, setSharpPainReported] = useState(false);
   const [notes, setNotes] = useState('');
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const liveGuidance = getRecoverySuggestion({
     sleepHours,
@@ -82,6 +91,21 @@ export const RecoveryPage: React.FC = () => {
     sharpPainReported,
     waterLiters,
   });
+
+  const readiness = calculateReadinessScore({
+    sleepHours,
+    energyLevel,
+    sorenessLevel,
+    waterLiters,
+    sharpPainReported,
+  });
+
+  const ringColor =
+    readiness.label === 'Recover'
+      ? '#FB7185'
+      : readiness.label === 'Moderate'
+        ? '#FBBF24'
+        : '#A3E635';
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +128,6 @@ export const RecoveryPage: React.FC = () => {
 
     await db.recoveryLogs.put(entry);
 
-    // If user marked a recovery day instead of a workout, update schedule override for that date
     if (markedRecoveryDay) {
       await db.scheduleOverrides.put({
         id: `ovr-${date}`,
@@ -115,20 +138,28 @@ export const RecoveryPage: React.FC = () => {
       });
     }
 
-    setSavedNotice(
-      markedRecoveryDay
-        ? `Recovery check-in saved and ${formatShortDate(date)} switched to Active Recovery.`
-        : `Recovery check-in saved for ${formatShortDate(date)}.`
-    );
-    window.setTimeout(() => setSavedNotice(null), 4000);
+    showToast({
+      message: markedRecoveryDay
+        ? `Check-in saved & ${formatShortDate(date)} switched to Active Recovery`
+        : `Recovery check-in saved (Readiness ${readiness.score}/100)`,
+      tone: 'lime',
+    });
   };
 
-  const handleDelete = async (id: string) => {
-    await db.recoveryLogs.delete(id);
+  const handleDelete = async (item: RecoveryLog) => {
+    await db.recoveryLogs.delete(item.id);
+    showToast({
+      message: `Removed check-in for ${formatShortDate(item.date)}`,
+      tone: 'neutral',
+      actionLabel: 'Undo',
+      onAction: () => {
+        void db.recoveryLogs.put(item);
+      },
+    });
   };
 
   return (
-    <div className="space-y-6 panel-enter">
+    <div className="space-y-6">
       <SectionHeader
         title="Recovery & Habit Tracker"
         subtitle="Track sleep (7–9 hour goal), soreness, hydration, and mobility. Sustainable progress happens when you recover as intentionally as you train."
@@ -138,7 +169,7 @@ export const RecoveryPage: React.FC = () => {
         {/* Daily Check-In Form */}
         <Card className="lg:col-span-7 space-y-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
+            <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
               <HeartPulse className="w-4 h-4 text-[#A3E635]" />
               Daily Recovery Check-In
             </h2>
@@ -147,18 +178,18 @@ export const RecoveryPage: React.FC = () => {
               aria-label="Recovery check-in date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-1.5 text-xs text-[#F3F4F6]"
+              className="min-h-[40px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-1.5 text-xs text-[#F3F4F6]"
             />
           </div>
 
           <form onSubmit={handleSave} className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+              <div className="surface-inset rounded-xl p-3.5">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="text-[#9CA3AF] flex items-center gap-1.5">
                     <Moon className="w-3.5 h-3.5 text-[#A3E635]" /> Sleep Duration
                   </span>
-                  <span className="font-mono font-bold text-[#F3F4F6]">
+                  <span className="font-mono font-bold text-[#F3F4F6] tabular-nums">
                     {sleepHours} hrs
                   </span>
                 </div>
@@ -174,24 +205,43 @@ export const RecoveryPage: React.FC = () => {
                 <p className="text-[11px] text-[#6B7280] mt-1">Adult target: 7–9 hours</p>
               </div>
 
-              <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+              <div className="surface-inset rounded-xl p-3.5">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="text-[#9CA3AF] flex items-center gap-1.5">
                     <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Intake
                   </span>
-                  <span className="font-mono font-bold text-[#F3F4F6]">
-                    {waterLiters.toFixed(1)} L
+                  <span className="font-mono font-bold text-[#F3F4F6] tabular-nums">
+                    {waterLiters.toFixed(2)} L
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={4.5}
-                  step={0.25}
-                  value={waterLiters}
-                  onChange={(e) => setWaterLiters(Number(e.target.value))}
-                  className="w-full accent-[#A3E635]"
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Remove 250 ml water"
+                    onClick={() => setWaterLiters((w) => Math.max(0, Math.round((w - 0.25) * 100) / 100))}
+                    className="pressable min-w-[38px] min-h-[38px] rounded-lg bg-[#1F242D] flex items-center justify-center text-[#E5E7EB]"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={4.5}
+                    step={0.25}
+                    value={waterLiters}
+                    onChange={(e) => setWaterLiters(Number(e.target.value))}
+                    className="flex-1 accent-sky-400"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Add 250 ml water"
+                    onClick={() => setWaterLiters((w) => Math.min(5, Math.round((w + 0.25) * 100) / 100))}
+                    className="pressable min-w-[38px] min-h-[38px] rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center font-semibold text-xs px-2 gap-0.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    250ml
+                  </button>
+                </div>
                 <p className="text-[11px] text-[#6B7280] mt-1">Aim for ~2.0–3.0 L/day</p>
               </div>
             </div>
@@ -210,7 +260,7 @@ export const RecoveryPage: React.FC = () => {
                     className={`pressable text-left rounded-xl p-3 border ${
                       status === opt.value
                         ? 'bg-[#A3E635]/12 border-[#A3E635]/45'
-                        : 'bg-[#14161A] border-[#242830]'
+                        : 'bg-[#101216] border-[#212630]'
                     }`}
                   >
                     <p className="text-xs font-semibold text-[#F3F4F6]">{opt.label}</p>
@@ -232,10 +282,10 @@ export const RecoveryPage: React.FC = () => {
                       key={n}
                       type="button"
                       onClick={() => setEnergyLevel(n)}
-                      className={`pressable flex-1 py-2 rounded-lg text-xs font-semibold border ${
+                      className={`pressable flex-1 min-h-[42px] rounded-xl text-xs font-semibold border ${
                         energyLevel === n
-                          ? 'bg-[#A3E635] border-[#A3E635] text-[#111214]'
-                          : 'bg-[#14161A] border-[#272B33] text-[#9CA3AF]'
+                          ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
+                          : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
                       }`}
                     >
                       {n}
@@ -254,10 +304,10 @@ export const RecoveryPage: React.FC = () => {
                       key={n}
                       type="button"
                       onClick={() => setSorenessLevel(n)}
-                      className={`pressable flex-1 py-2 rounded-lg text-xs font-semibold border ${
+                      className={`pressable flex-1 min-h-[42px] rounded-xl text-xs font-semibold border ${
                         sorenessLevel === n
-                          ? 'bg-[#A3E635] border-[#A3E635] text-[#111214]'
-                          : 'bg-[#14161A] border-[#272B33] text-[#9CA3AF]'
+                          ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
+                          : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
                       }`}
                     >
                       {n}
@@ -269,7 +319,7 @@ export const RecoveryPage: React.FC = () => {
 
             {/* Checkboxes */}
             <div className="space-y-2.5 pt-1">
-              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer min-h-[34px]">
                 <input
                   type="checkbox"
                   checked={mobilityCompleted}
@@ -279,7 +329,7 @@ export const RecoveryPage: React.FC = () => {
                 Completed light walking or gentle mobility today
               </label>
 
-              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-[#D1D5DB] cursor-pointer min-h-[34px]">
                 <input
                   type="checkbox"
                   checked={markedRecoveryDay}
@@ -289,7 +339,7 @@ export const RecoveryPage: React.FC = () => {
                 Mark {formatShortDate(date)} as a Recovery Day instead of a workout
               </label>
 
-              <label className="flex items-center gap-2.5 text-xs text-rose-300 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-rose-300 cursor-pointer min-h-[34px]">
                 <input
                   type="checkbox"
                   checked={sharpPainReported}
@@ -308,7 +358,7 @@ export const RecoveryPage: React.FC = () => {
                   value={mood}
                   onChange={(e) => setMood(e.target.value)}
                   placeholder="Focused, calm, tired..."
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
               <div>
@@ -318,29 +368,76 @@ export const RecoveryPage: React.FC = () => {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Optional recovery notes..."
-                  className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
                 />
               </div>
             </div>
 
-            {savedNotice && (
-              <p className="text-xs text-[#BEF264] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                {savedNotice}
-              </p>
-            )}
-
             <button
               type="submit"
-              className="pressable w-full rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-sm py-3"
+              className="pressable w-full min-h-[48px] rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-3"
             >
               Save Recovery Check-In
             </button>
           </form>
         </Card>
 
-        {/* Live Guidance + History */}
+        {/* Transparent Readiness Ring + Live Guidance + History */}
         <div className="lg:col-span-5 space-y-5">
+          <Card className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                Readiness Index
+              </h3>
+              <Badge
+                tone={
+                  readiness.label === 'Recover'
+                    ? 'rose'
+                    : readiness.label === 'Moderate'
+                      ? 'amber'
+                      : 'lime'
+                }
+              >
+                {readiness.label}
+              </Badge>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-5">
+              <ProgressRing
+                percent={readiness.score}
+                size={122}
+                strokeWidth={10}
+                color={ringColor}
+                label="Transparent Score"
+                valueText={`${readiness.score}`}
+                subText="out of 100"
+              />
+              <div className="flex-1 w-full space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#9CA3AF]">Sleep (7–9h)</span>
+                  <span className="font-mono text-[#E5E7EB]">{readiness.factors.sleep} / 35</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#9CA3AF]">Energy</span>
+                  <span className="font-mono text-[#E5E7EB]">{readiness.factors.energy} / 25</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#9CA3AF]">Low Soreness</span>
+                  <span className="font-mono text-[#E5E7EB]">{readiness.factors.soreness} / 20</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#9CA3AF]">Hydration</span>
+                  <span className="font-mono text-[#E5E7EB]">{readiness.factors.hydration} / 20</span>
+                </div>
+                {sharpPainReported && (
+                  <p className="text-[11px] text-rose-300 pt-1">
+                    Capped at 25 due to sharp-pain safety guard.
+                  </p>
+                )}
+              </div>
+            </div>
+          </Card>
+
           <Card
             className={
               liveGuidance.tone === 'rose'
@@ -366,7 +463,7 @@ export const RecoveryPage: React.FC = () => {
           </Card>
 
           <Card>
-            <h3 className="text-base font-bold text-[#F3F4F6] mb-3">
+            <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] mb-3">
               Recent Check-Ins ({logs.length})
             </h3>
             {logs.length === 0 ? (
@@ -376,11 +473,11 @@ export const RecoveryPage: React.FC = () => {
                 description="Log your first daily sleep and readiness check-in to help the progression engine adapt to fatigue."
               />
             ) : (
-              <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
                 {logs.map((l) => (
                   <div
                     key={l.id}
-                    className="rounded-xl bg-[#14161A] border border-[#242830] p-3 flex items-start justify-between gap-2"
+                    className="surface-inset rounded-xl p-3 flex items-start justify-between gap-2"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -408,9 +505,9 @@ export const RecoveryPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => handleDelete(l.id)}
+                      onClick={() => handleDelete(l)}
                       aria-label="Delete recovery check-in"
-                      className="pressable p-1 text-[#6B7280] hover:text-rose-400"
+                      className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#6B7280] hover:text-rose-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
