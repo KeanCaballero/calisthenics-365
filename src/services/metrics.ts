@@ -1,4 +1,4 @@
-import { getAdaptedTemplates } from '../data/program';
+import { getAdaptedTemplates, getChallengeTrack } from '../data/program';
 import type {
   RecoveryLog,
   ScheduleOverride,
@@ -64,18 +64,26 @@ export function formatHeight(heightCm: number, unitSystem: 'metric' | 'imperial'
 
 export function getProgramDayAndWeek(
   programStartDate: string,
-  todayStr: string = getLocalDateString()
-): { day: number; week: number } {
+  todayStr: string = getLocalDateString(),
+  challengeMonths: 3 | 6 | 12 = 12
+): { day: number; week: number; totalDays: number; totalWeeks: number; percentElapsed: number } {
+  const track = getChallengeTrack(challengeMonths);
   const elapsed = Math.max(0, diffDays(programStartDate, todayStr));
+  const day = Math.min(track.days, elapsed + 1);
+  const week = Math.min(track.weeks, Math.floor(elapsed / 7) + 1);
   return {
-    day: Math.min(365, elapsed + 1),
-    week: Math.floor(elapsed / 7) + 1,
+    day,
+    week,
+    totalDays: track.days,
+    totalWeeks: track.weeks,
+    percentElapsed: Math.min(100, Math.round((day / track.days) * 100)),
   };
 }
 
 /**
  * Determines the scheduled workout template for a given date.
  * - Honors explicit ScheduleOverrides first.
+ * - Adapts automatically to both available equipment AND intensity level.
  * - Alternates A/B/A on odd weeks and B/A/B on even weeks.
  * - Never stacks missed workouts onto the following day.
  */
@@ -84,7 +92,10 @@ export function getScheduledTemplateForDate(
   profile: UserProfile,
   overrides: ScheduleOverride[] = []
 ): WorkoutTemplate {
-  const templates = getAdaptedTemplates(profile.availableEquipment);
+  const templates = getAdaptedTemplates(
+    profile.availableEquipment,
+    profile.intensityLevel ?? 'moderate'
+  );
   const byId = Object.fromEntries(templates.map((t) => [t.id, t]));
 
   const override = overrides.find((o) => o.date === dateStr);

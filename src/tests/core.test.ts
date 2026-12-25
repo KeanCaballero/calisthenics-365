@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { getAdaptedTemplates } from '../data/program';
+import { CHALLENGE_TRACKS, getAdaptedTemplates } from '../data/program';
 import { CalisthenicsDB, createDefaultProfile, initializeDatabase } from '../db/database';
 import { evaluateAchievements } from '../services/achievements';
 import { validateBackupPayload } from '../services/backup';
@@ -10,6 +10,7 @@ import {
   calculateReadinessScore,
   formatHeight,
   formatWeight,
+  getProgramDayAndWeek,
   getScheduledTemplateForDate,
   getWeeklySummary,
 } from '../services/metrics';
@@ -311,5 +312,25 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     expect(getHoldStopwatchVoiceCue(10, 20)).toBe('10 seconds');
     expect(getHoldStopwatchVoiceCue(20, 20)).toBe('20 seconds! Target reached.');
     expect(getHoldStopwatchVoiceCue(7, 20)).toBeNull();
+  });
+
+  it('auto-scales exercises across Easy, Moderate, Hard, and Max intensity tiers and 3/6/12m tracks', () => {
+    expect(CHALLENGE_TRACKS.map((t) => t.days)).toEqual([90, 180, 365]);
+    const day3m = getProgramDayAndWeek('2026-01-05', '2026-01-14', 3);
+    expect(day3m.totalDays).toBe(90);
+    expect(day3m.day).toBe(10);
+
+    const easyA = getAdaptedTemplates([], 'easy').find((t) => t.id === 'workout-a')!;
+    const modA = getAdaptedTemplates([], 'moderate').find((t) => t.id === 'workout-a')!;
+    const hardA = getAdaptedTemplates([], 'hard').find((t) => t.id === 'workout-a')!;
+    const maxA = getAdaptedTemplates([], 'max').find((t) => t.id === 'workout-a')!;
+    const maxB = getAdaptedTemplates([], 'max').find((t) => t.id === 'workout-b')!;
+
+    expect(easyA.exercises[0].exerciseId).toBe('incline-pushups');
+    expect(modA.exercises[0].exerciseId).toBe('standard-pushups');
+    expect(hardA.exercises[0].exerciseId).toBe('slow-tempo-pushups');
+    expect(maxA.exercises[0].exerciseId).toBe('diamond-pushups');
+    expect(maxA.exercises[1].exerciseId).toBe('bulgarian-split-squats');
+    expect(maxB.exercises[0].exerciseId).toBe('wall-handstand-hold');
   });
 });

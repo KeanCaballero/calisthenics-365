@@ -9,6 +9,8 @@ import {
   Dumbbell,
   HeartPulse,
   Home,
+  LogIn,
+  LogOut,
   Menu,
   Play,
   Search,
@@ -19,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { EXERCISES } from '../data/exercises';
+import { useAuth } from '../context/AuthContext';
 import { useProfile, useScheduleOverrides } from '../hooks/useAppData';
 import { motionTokens, springs } from '../lib/motionTokens';
 import { getScheduledTemplateForDate } from '../services/metrics';
@@ -64,6 +67,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate();
   const location = useLocation();
   const reduced = useReducedMotion();
+  const { user, signOut } = useAuth();
   const profile = useProfile();
   const overrides = useScheduleOverrides();
 
@@ -313,11 +317,35 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           )}
           {profile && (
-            <div className="surface-inset rounded-xl px-3.5 py-2.5">
-              <p className="text-xs font-semibold text-[#F3F4F6]">{profile.name}</p>
-              <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-                {profile.experience} · {profile.trainingLocation} · Local-First
-              </p>
+            <div className="surface-inset rounded-xl px-3.5 py-2.5 space-y-2">
+              <div>
+                <p className="text-xs font-semibold text-[#F3F4F6] truncate">{profile.name}</p>
+                <p className="text-[11px] text-[#9CA3AF] mt-0.5 truncate">
+                  {user ? user.email : `${profile.experience} · Offline Guest`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 pt-1 border-t border-[#212630]">
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await signOut();
+                      navigate('/welcome');
+                    }}
+                    className="pressable w-full py-1.5 rounded-lg bg-[#1A1E26] hover:bg-[#232936] text-[11px] font-semibold text-[#9CA3AF] hover:text-[#F3F4F6] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Sign Out
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/auth')}
+                    className="pressable w-full py-1.5 rounded-lg bg-[#A3E635]/14 hover:bg-[#A3E635]/22 text-[11px] font-semibold text-[#BEF264] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <LogIn className="w-3.5 h-3.5" /> Sign In / Sync
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -515,11 +543,33 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </div>
 
               {profile && (
-                <div className="surface-inset rounded-xl p-3.5">
-                  <p className="text-xs font-semibold text-[#F3F4F6]">{profile.name}</p>
-                  <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-                    {profile.experience} · {profile.weightKg} kg · Local-First PWA
-                  </p>
+                <div className="surface-inset rounded-xl p-3.5 space-y-2.5">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F3F4F6]">{profile.name}</p>
+                    <p className="text-[11px] text-[#9CA3AF] mt-0.5 truncate">
+                      {user ? user.email : `${profile.weightKg} kg · Local Guest`}
+                    </p>
+                  </div>
+                  {user ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await signOut();
+                        navigate('/welcome');
+                      }}
+                      className="pressable w-full min-h-[38px] rounded-xl bg-[#1A1E26] text-xs font-semibold text-[#D1D5DB] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" /> Sign Out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/auth')}
+                      className="pressable w-full min-h-[38px] rounded-xl bg-[#A3E635] text-[#0E1013] text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <LogIn className="w-3.5 h-3.5" /> Sign In / Friend Account
+                    </button>
+                  )}
                 </div>
               )}
             </motion.aside>

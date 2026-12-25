@@ -57,7 +57,10 @@ export const CalendarPage: React.FC = () => {
 
   if (!profile) return <PageSkeleton />;
 
-  const templates = getAdaptedTemplates(profile.availableEquipment);
+  const templates = getAdaptedTemplates(
+    profile.availableEquipment,
+    profile.intensityLevel ?? 'moderate'
+  );
   const selectedTemplate = getScheduledTemplateForDate(selectedDate, profile, overrides);
   const selectedCompleted = completedByDate.get(selectedDate) ?? [];
   const selectedOverride = overrides.find((o) => o.date === selectedDate);

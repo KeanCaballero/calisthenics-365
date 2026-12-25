@@ -69,6 +69,9 @@ export function createDefaultProfile(today = getLocalDateString()): UserProfile 
     proteinTargetOverride: null,
     notificationsEnabled: false,
     appearance: 'dark',
+    challengeDurationMonths: 12,
+    intensityLevel: 'moderate',
+    onboardingCompleted: true,
     programStartDate: today,
     currentPhaseId: 'phase-1',
     lastBackupAt: null,
@@ -80,9 +83,63 @@ export function createDefaultProfile(today = getLocalDateString()): UserProfile 
 export async function initializeDatabase(database: CalisthenicsDB = db): Promise<UserProfile> {
   const existing = await database.profile.get('default');
   if (existing) {
+    // Backfill newly added challenge/intensity defaults without touching history
+    if (
+      !existing.challengeDurationMonths ||
+      !existing.intensityLevel ||
+      existing.onboardingCompleted === undefined
+    ) {
+      const patched: UserProfile = {
+        ...existing,
+        challengeDurationMonths: existing.challengeDurationMonths ?? 12,
+        intensityLevel: existing.intensityLevel ?? 'moderate',
+        onboardingCompleted: existing.onboardingCompleted ?? true,
+      };
+      await database.profile.put(patched);
+      return patched;
+    }
     return existing;
   }
   const initialProfile = createDefaultProfile();
   await database.profile.put(initialProfile);
   return initialProfile;
+}
+
+export async function resetLocalDatabaseForNewUser(
+  profileOverrides: Partial<UserProfile>
+): Promise<UserProfile> {
+  const base = createDefaultProfile();
+  const nextProfile: UserProfile = {
+    ...base,
+    ...profileOverrides,
+    id: 'default',
+    updatedAt: new Date().toISOString(),
+  };
+  await db.transaction(
+    'rw',
+    [
+      db.profile,
+      db.workoutSessions,
+      db.setLogs,
+      db.bodyMeasurements,
+      db.nutritionLogs,
+      db.recoveryLogs,
+      db.scheduleOverrides,
+      db.achievements,
+    ],
+    async () => {
+      await Promise.all([
+        db.profile.clear(),
+        db.workoutSessions.clear(),
+        db.setLogs.clear(),
+        db.bodyMeasurements.clear(),
+        db.nutritionLogs.clear(),
+        db.recoveryLogs.clear(),
+        db.scheduleOverrides.clear(),
+        db.achievements.clear(),
+      ]);
+      await db.profile.put(nextProfile);
+    }
+  );
+  return nextProfile;
 }

@@ -16,6 +16,7 @@ import {
   loadWorkoutDraft,
   type SavedWorkoutDraft,
 } from '../components/ActiveWorkoutSession';
+import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ExerciseLibraryTab } from '../components/ExerciseLibraryTab';
 import { Badge, Card, PageSkeleton, SectionHeader } from '../components/UiPrimitives';
 
@@ -34,7 +35,10 @@ export const WorkoutsPage: React.FC = () => {
   );
 
   const templates = profile
-    ? getAdaptedTemplates(profile.availableEquipment).filter((t) => t.type !== 'rest')
+    ? getAdaptedTemplates(
+        profile.availableEquipment,
+        profile.intensityLevel ?? 'moderate'
+      ).filter((t) => t.type !== 'rest')
     : [];
 
   useEffect(() => {
@@ -110,6 +114,9 @@ export const WorkoutsPage: React.FC = () => {
           </div>
         }
       />
+
+      {/* Quick Self-Challenge & Auto-Intensity Switcher */}
+      <ChallengeIntensityBar profile={profile} compact />
 
       {/* Crash-Safe Draft Recovery Banner */}
       {savedDraft && draftTemplate && (

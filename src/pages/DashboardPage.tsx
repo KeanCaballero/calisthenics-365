@@ -55,6 +55,7 @@ import {
   getGreeting,
   getLocalDateString,
 } from '../utils/dates';
+import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ExerciseDetailModal } from '../components/ExerciseDetailModal';
 import {
   Badge,
@@ -143,9 +144,11 @@ export const DashboardPage: React.FC = () => {
 
   const currentPhase =
     PROGRAM_PHASES.find((p) => p.id === profile.currentPhaseId) ?? PROGRAM_PHASES[0];
-  const { day: programDay, week: programWeek } = getProgramDayAndWeek(
+  const challengeMonths = profile.challengeDurationMonths ?? 12;
+  const { day: programDay, week: programWeek, totalDays, totalWeeks } = getProgramDayAndWeek(
     profile.programStartDate,
-    todayStr
+    todayStr,
+    challengeMonths
   );
   const todayTemplate = getScheduledTemplateForDate(todayStr, profile, overrides);
   const weekly = getWeeklySummary(sessions, recoveryLogs, profile, overrides, todayStr);
@@ -239,7 +242,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 mb-2.5">
             <Badge tone="lime">{currentPhase.name}</Badge>
             <Badge tone="neutral">
-              Day {programDay} · Week {programWeek} of 52
+              Day {programDay} of {totalDays} · Week {programWeek}/{totalWeeks}
             </Badge>
             <Badge tone="neutral">
               {uniqueTrainingDays} training {uniqueTrainingDays === 1 ? 'day' : 'days'} completed
@@ -274,6 +277,9 @@ export const DashboardPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {/* Self-Challenge (3m / 6m / 12m) & Auto-Intensity Switcher (Easy / Moderate / Hard / Max) */}
+      <ChallengeIntensityBar profile={profile} />
 
       {/* B. Athletic Bento Hero: Today's Mission + Dual Animated Rings */}
       <div className="grid lg:grid-cols-12 gap-5">

@@ -21,13 +21,16 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { EXERCISE_MAP, EXERCISES } from '../data/exercises';
+import { INTENSITY_PRESETS, getAdaptedTemplates } from '../data/program';
 import { db } from '../db/database';
+import { useAuth } from '../context/AuthContext';
 import { motionTokens, springs } from '../lib/motionTokens';
 import { syncAchievementsToDb } from '../services/achievements';
 import { evaluateExerciseProgression } from '../services/progression';
 import type {
   AchievementRecord,
   Exercise,
+  IntensityLevel,
   RecoveryLog,
   SetLog,
   SkippedExercise,
@@ -145,6 +148,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 }) => {
   const reduced = useReducedMotion();
   const { showToast } = useToast();
+  const { user, syncNow } = useAuth();
+  const [sessionIntensity, setSessionIntensity] = useState<IntensityLevel>(
+    profile.intensityLevel ?? 'moderate'
+  );
 
   const useDraft = initialDraft && initialDraft.templateId === template.id ? initialDraft : null;
 
@@ -528,6 +535,50 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     onCancel();
   };
 
+  const handleSwitchSessionIntensity = async (nextLevel: IntensityLevel) => {
+    if (nextLevel === sessionIntensity) return;
+    setSessionIntensity(nextLevel);
+    await db.profile.update('default', {
+      intensityLevel: nextLevel,
+      updatedAt: new Date().toISOString(),
+    });
+    const adapted = getAdaptedTemplates(profile.availableEquipment, nextLevel).find(
+      (t) => t.id === template.id
+    );
+    if (adapted) {
+      setExercises(adapted.exercises.map((e) => ({ ...e })));
+      setSetsByEx((prev) => {
+        const nextMap: Record<string, DraftSet[]> = { ...prev };
+        for (const item of adapted.exercises) {
+          const existing = prev[item.exerciseId];
+          const hasAnyDone = existing?.some((s) => s.completed);
+          if (!existing || !hasAnyDone) {
+            nextMap[item.exerciseId] = Array.from({ length: item.setsMin }, (_, idx) => ({
+              setNumber: idx + 1,
+              plannedTarget: item.targetMax,
+              completedValue: item.targetMin,
+              rir: nextLevel === 'easy' ? 3 : nextLevel === 'max' ? 1 : 2,
+              completed: false,
+              difficulty: nextLevel,
+              notes: '',
+            }));
+          }
+        }
+        return nextMap;
+      });
+    }
+    const label = INTENSITY_PRESETS.find((p) => p.id === nextLevel)?.label ?? nextLevel;
+    showToast({
+      message: `Switched to ${label} mode — exercises & targets auto-scaled!`,
+      tone: 'lime',
+    });
+    if (voiceEnabled) {
+      speakCoach(`${label} intensity activated. Exercises automatically adjusted.`, {
+        interrupt: true,
+      });
+    }
+  };
+
   const handleCompleteWorkout = async () => {
     setSaving(true);
     try {
@@ -600,6 +651,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       );
 
       clearWorkoutDraft();
+      if (user) {
+        void syncNow();
+      }
       triggerHaptic([80, 40, 120]);
       if (voiceEnabled) {
         const milestoneNote =
@@ -760,6 +814,45 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </button>
         </div>
       </Card>
+
+      {/* Live In-Session Auto-Intensity Pill Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#12151B] border border-[#222731] px-3.5 py-2.5">
+        <span className="text-[11px] font-mono uppercase tracking-wider text-[#9CA3AF]">
+          Auto-Scale Workout:
+        </span>
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-[#0D0F13] border border-[#222731] flex-1 sm:flex-initial sm:w-72">
+          {INTENSITY_PRESETS.map((preset) => {
+            const active = sessionIntensity === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSwitchSessionIntensity(preset.id)}
+                className={`pressable relative min-h-[34px] rounded-lg text-[11px] font-bold ${
+                  active ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="session-intensity-pill"
+                    transition={springs.snappy}
+                    className={`absolute inset-0 rounded-lg ${
+                      preset.id === 'easy'
+                        ? 'bg-sky-400'
+                        : preset.id === 'moderate'
+                          ? 'bg-[#A3E635]'
+                          : preset.id === 'hard'
+                            ? 'bg-amber-400'
+                            : 'bg-rose-400'
+                    }`}
+                  />
+                )}
+                <span className="relative z-10">{preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Exercise Stepper Pills */}
       <div className="space-y-2">

@@ -4,9 +4,19 @@ import { MotionConfig } from 'motion/react';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/ToastProvider';
 import { ErrorBoundary, PageSkeleton } from './components/UiPrimitives';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { useAppInit, useProfile } from './hooks/useAppData';
 
 // Route-level code splitting (ECC frontend-patterns)
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const OnboardingPage = lazy(() =>
+  import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
+);
 const DashboardPage = lazy(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
@@ -34,6 +44,7 @@ const SettingsPage = lazy(() =>
 
 const AppShell: React.FC = () => {
   const { ready, error } = useAppInit();
+  const { user, authLoading, syncingAccount, guestMode } = useAuth();
   const profile = useProfile();
 
   useEffect(() => {
@@ -55,7 +66,7 @@ const AppShell: React.FC = () => {
     );
   }
 
-  if (!ready) {
+  if (!ready || authLoading || syncingAccount) {
     return (
       <div className="min-h-screen bg-[#0E1013] max-w-6xl mx-auto p-6">
         <PageSkeleton />
@@ -63,22 +74,123 @@ const AppShell: React.FC = () => {
     );
   }
 
+  const isEntered = Boolean(user || guestMode);
+  const needsOnboarding = Boolean(user && profile && profile.onboardingCompleted === false);
+
   return (
-    <Layout>
-      <Suspense fallback={<PageSkeleton />}>
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/workouts" element={<WorkoutsPage />} />
-          <Route path="/program" element={<ProgramPage />} />
-          <Route path="/progress" element={<ProgressPage />} />
-          <Route path="/nutrition" element={<NutritionPage />} />
-          <Route path="/recovery" element={<RecoveryPage />} />
-          <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-    </Layout>
+    <Suspense fallback={<div className="min-h-screen bg-[#0E1013] max-w-6xl mx-auto p-6"><PageSkeleton /></div>}>
+      <Routes>
+        <Route path="/welcome" element={<LandingPage />} />
+        <Route
+          path="/auth"
+          element={
+            user && !needsOnboarding ? <Navigate to="/" replace /> : <AuthPage />
+          }
+        />
+        <Route path="/onboarding" element={<OnboardingPage />} />
+
+        {/* Protected App Routes (or Public Landing Page at `/` if not signed in) */}
+        <Route
+          path="/"
+          element={
+            !isEntered ? (
+              <LandingPage />
+            ) : needsOnboarding ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <Layout>
+                <DashboardPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/workouts"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <WorkoutsPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/program"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <ProgramPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/progress"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <ProgressPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/nutrition"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <NutritionPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/recovery"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <RecoveryPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/calendar"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <CalendarPage />
+              </Layout>
+            )
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            !isEntered ? (
+              <Navigate to="/auth" replace />
+            ) : (
+              <Layout>
+                <SettingsPage />
+              </Layout>
+            )
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 };
 
@@ -86,9 +198,11 @@ export const App: React.FC = () => (
   <ErrorBoundary>
     <MotionConfig reducedMotion="user">
       <ToastProvider>
-        <BrowserRouter>
-          <AppShell />
-        </BrowserRouter>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppShell />
+          </BrowserRouter>
+        </AuthProvider>
       </ToastProvider>
     </MotionConfig>
   </ErrorBoundary>

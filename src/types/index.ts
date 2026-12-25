@@ -1,5 +1,9 @@
 export type ExperienceLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 
+export type IntensityLevel = 'easy' | 'moderate' | 'hard' | 'max';
+
+export type ChallengeDurationMonths = 3 | 6 | 12;
+
 export type EquipmentItem =
   | 'pull_up_bar'
   | 'gymnastic_rings'
@@ -57,6 +61,9 @@ export interface UserProfile {
   proteinTargetOverride: { min: number; max: number } | null;
   notificationsEnabled: boolean;
   appearance: 'dark' | 'oled';
+  challengeDurationMonths?: ChallengeDurationMonths;
+  intensityLevel?: IntensityLevel;
+  onboardingCompleted?: boolean;
   programStartDate: string; // YYYY-MM-DD
   currentPhaseId: PhaseId;
   lastBackupAt: string | null;

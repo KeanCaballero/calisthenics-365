@@ -1,4 +1,98 @@
-import type { EquipmentItem, ProgramPhase, WorkoutTemplate } from '../types';
+import type {
+  ChallengeDurationMonths,
+  EquipmentItem,
+  IntensityLevel,
+  ProgramPhase,
+  TemplateExercise,
+  WorkoutTemplate,
+} from '../types';
+
+export interface ChallengeTrack {
+  months: ChallengeDurationMonths;
+  days: number;
+  weeks: number;
+  title: string;
+  tagline: string;
+  targetStrengthSessions: number;
+  focusSummary: string;
+  includedPhases: string;
+}
+
+export const CHALLENGE_TRACKS: ChallengeTrack[] = [
+  {
+    months: 3,
+    days: 90,
+    weeks: 13,
+    title: '3-Month Foundation Sprint',
+    tagline: '90 Days · Build the Habit & Base Strength',
+    targetStrengthSessions: 36,
+    focusSummary: 'Lock in 3×/week consistency, master push-ups, squats, core stability, and brisk cardio.',
+    includedPhases: 'Phases 1 → 2',
+  },
+  {
+    months: 6,
+    days: 180,
+    weeks: 26,
+    title: '6-Month Athletic Build',
+    tagline: '180 Days · Muscle, Tempo & Unilateral Power',
+    targetStrengthSessions: 72,
+    focusSummary: 'Progress to slow-tempo strength, split squats, hollow-body core, and aerobic running stamina.',
+    includedPhases: 'Phases 1 → 3',
+  },
+  {
+    months: 12,
+    days: 365,
+    weeks: 52,
+    title: '12-Month Full 365 Mastery',
+    tagline: '365 Days · Complete Calisthenics Transformation',
+    targetStrengthSessions: 144,
+    focusSummary: 'Full 4-phase progression toward advanced push-ups, single-leg strength, L-sit, and wall handstand.',
+    includedPhases: 'All 4 Phases',
+  },
+];
+
+export interface IntensityPresetMeta {
+  id: IntensityLevel;
+  label: string;
+  shortDesc: string;
+  volumeNote: string;
+  tone: 'sky' | 'lime' | 'amber' | 'rose';
+}
+
+export const INTENSITY_PRESETS: IntensityPresetMeta[] = [
+  {
+    id: 'easy',
+    label: 'Easy',
+    shortDesc: 'Joint-friendly regressions, 2 sets, longer rest',
+    volumeNote: '~70% volume · +20s rest',
+    tone: 'sky',
+  },
+  {
+    id: 'moderate',
+    label: 'Moderate',
+    shortDesc: 'Balanced baseline progression with clean ~2 RIR',
+    volumeNote: '100% standard prescription',
+    tone: 'lime',
+  },
+  {
+    id: 'hard',
+    label: 'Hard',
+    shortDesc: 'Slow-tempo & unilateral upgrades, 3 working sets',
+    volumeNote: '~125% volume · tighter rest',
+    tone: 'amber',
+  },
+  {
+    id: 'max',
+    label: 'Max',
+    shortDesc: 'Peak skill variations (Diamond, Bulgarian, Handstand, L-Sit)',
+    volumeNote: '3–4 sets · peak athletic load',
+    tone: 'rose',
+  },
+];
+
+export function getChallengeTrack(months: ChallengeDurationMonths = 12): ChallengeTrack {
+  return CHALLENGE_TRACKS.find((t) => t.months === months) ?? CHALLENGE_TRACKS[2];
+}
 
 export const PROGRAM_PHASES: ProgramPhase[] = [
   {
@@ -312,79 +406,346 @@ export const BASE_WORKOUT_TEMPLATES: WorkoutTemplate[] = [
   },
 ];
 
+function scaleExerciseForIntensity(
+  ex: TemplateExercise,
+  intensity: IntensityLevel
+): TemplateExercise {
+  if (intensity === 'moderate') return ex;
+
+  if (intensity === 'easy') {
+    const easySwaps: Record<string, Partial<TemplateExercise>> = {
+      'standard-pushups': {
+        exerciseId: 'incline-pushups',
+        setsMin: 2,
+        setsMax: 2,
+        targetMin: 6,
+        targetMax: 10,
+        restSeconds: 105,
+        notes: 'Auto-scaled for Easy mode: elevated incline push-ups for smooth joint control.',
+      },
+      'pike-pushups': {
+        exerciseId: 'incline-pushups',
+        setsMin: 2,
+        setsMax: 2,
+        targetMin: 6,
+        targetMax: 8,
+        restSeconds: 105,
+        notes: 'Auto-scaled for Easy mode: controlled incline pressing to build shoulder base.',
+      },
+      'reverse-lunges': {
+        exerciseId: 'bodyweight-squats',
+        setsMin: 2,
+        setsMax: 2,
+        targetMin: 8,
+        targetMax: 12,
+        trackingType: 'reps',
+        restSeconds: 90,
+        notes: 'Auto-scaled for Easy mode: bilateral bodyweight squats for balance and control.',
+      },
+      'single-leg-hip-hinges': {
+        exerciseId: 'glute-bridges',
+        setsMin: 2,
+        setsMax: 2,
+        targetMin: 10,
+        targetMax: 12,
+        trackingType: 'reps',
+        restSeconds: 75,
+        notes: 'Auto-scaled for Easy mode: glute bridges to build posterior-chain confidence.',
+      },
+      'side-planks': {
+        setsMin: 2,
+        setsMax: 2,
+        targetMin: 15,
+        targetMax: 15,
+        restSeconds: 75,
+        notes: 'Auto-scaled for Easy mode: 15s per side (knees bent optional).',
+      },
+      'brisk-walking': {
+        targetMin: 15,
+        targetMax: 20,
+        notes: 'Auto-scaled for Easy mode: relaxed 15–20 minute recovery walk.',
+      },
+    };
+    const swap = easySwaps[ex.exerciseId];
+    if (swap) return { ...ex, ...swap };
+    return {
+      ...ex,
+      setsMin: Math.max(1, ex.setsMin),
+      setsMax: Math.max(2, ex.setsMin),
+      targetMin: Math.max(1, Math.round(ex.targetMin * 0.75)),
+      targetMax: Math.max(2, Math.round(ex.targetMax * 0.8)),
+      restSeconds: ex.restSeconds > 0 ? ex.restSeconds + 15 : 0,
+      notes: `Auto-scaled for Easy mode · ${ex.notes ?? ''}`.trim(),
+    };
+  }
+
+  if (intensity === 'hard') {
+    const hardSwaps: Record<string, Partial<TemplateExercise>> = {
+      'standard-pushups': {
+        exerciseId: 'slow-tempo-pushups',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 6,
+        targetMax: 10,
+        restSeconds: 75,
+        notes: 'Auto-scaled for Hard mode: strict 3-1-1 slow-tempo push-ups.',
+      },
+      'bodyweight-squats': {
+        exerciseId: 'slow-tempo-squats',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 12,
+        targetMax: 15,
+        restSeconds: 65,
+        notes: 'Auto-scaled for Hard mode: 3s descent + 2s active bottom pause.',
+      },
+      'glute-bridges': {
+        exerciseId: 'single-leg-glute-bridges',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 10,
+        targetMax: 12,
+        trackingType: 'reps_per_side',
+        restSeconds: 60,
+        notes: 'Auto-scaled for Hard mode: unilateral single-leg glute bridges.',
+      },
+      'dead-bugs': {
+        exerciseId: 'hollow-body-hold',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 25,
+        targetMax: 35,
+        trackingType: 'seconds',
+        restSeconds: 60,
+        notes: 'Auto-scaled for Hard mode: active hollow-body hold with flat lower back.',
+      },
+      'pike-pushups': {
+        exerciseId: 'elevated-pike-pushups',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 5,
+        targetMax: 8,
+        restSeconds: 80,
+        notes: 'Auto-scaled for Hard mode: feet-elevated pike push-ups.',
+      },
+      'reverse-lunges': {
+        exerciseId: 'split-squats',
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 10,
+        targetMax: 12,
+        trackingType: 'reps_per_side',
+        restSeconds: 65,
+        notes: 'Auto-scaled for Hard mode: high-tension continuous split squats.',
+      },
+      'side-planks': {
+        setsMin: 3,
+        setsMax: 3,
+        targetMin: 30,
+        targetMax: 40,
+        restSeconds: 50,
+        notes: 'Auto-scaled for Hard mode: 30–40s per side with crisp hip height.',
+      },
+      'brisk-walking': {
+        exerciseId: 'easy-jogging',
+        targetMin: 20,
+        targetMax: 30,
+        notes: 'Auto-scaled for Hard mode: steady Zone 2 aerobic jogging.',
+      },
+    };
+    const swap = hardSwaps[ex.exerciseId];
+    if (swap) return { ...ex, ...swap };
+    return {
+      ...ex,
+      setsMin: Math.max(ex.setsMax, 3),
+      setsMax: Math.max(ex.setsMax, 3),
+      targetMin: Math.round(ex.targetMin * 1.2),
+      targetMax: Math.round(ex.targetMax * 1.25),
+      restSeconds: ex.restSeconds > 0 ? Math.max(45, ex.restSeconds - 10) : 0,
+      notes: `Auto-scaled for Hard mode · ${ex.notes ?? ''}`.trim(),
+    };
+  }
+
+  // intensity === 'max'
+  const maxSwaps: Record<string, Partial<TemplateExercise>> = {
+    'standard-pushups': {
+      exerciseId: 'diamond-pushups',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 8,
+      targetMax: 12,
+      restSeconds: 70,
+      notes: 'Auto-scaled for Max mode: high-tension diamond push-ups (swap to Archer when ready).',
+    },
+    'bodyweight-squats': {
+      exerciseId: 'bulgarian-split-squats',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 8,
+      targetMax: 12,
+      trackingType: 'reps_per_side',
+      restSeconds: 70,
+      notes: 'Auto-scaled for Max mode: rear-foot-elevated Bulgarian split squats.',
+    },
+    'glute-bridges': {
+      exerciseId: 'single-leg-glute-bridges',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 12,
+      targetMax: 15,
+      trackingType: 'reps_per_side',
+      restSeconds: 55,
+      notes: 'Auto-scaled for Max mode: peak unilateral glute bridge volume.',
+    },
+    'dead-bugs': {
+      exerciseId: 'l-sit-prep',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 15,
+      targetMax: 20,
+      trackingType: 'seconds',
+      restSeconds: 60,
+      notes: 'Auto-scaled for Max mode: tuck L-sit compression holds.',
+    },
+    'pike-pushups': {
+      exerciseId: 'wall-handstand-hold',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 20,
+      targetMax: 30,
+      trackingType: 'seconds',
+      restSeconds: 85,
+      notes: 'Auto-scaled for Max mode: chest-to-wall handstand line holds.',
+    },
+    'reverse-lunges': {
+      exerciseId: 'pistol-squat-progression',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 5,
+      targetMax: 8,
+      trackingType: 'reps_per_side',
+      restSeconds: 75,
+      notes: 'Auto-scaled for Max mode: assisted full-depth pistol squats.',
+    },
+    'side-planks': {
+      exerciseId: 'hollow-body-hold',
+      setsMin: 3,
+      setsMax: 4,
+      targetMin: 35,
+      targetMax: 45,
+      trackingType: 'seconds',
+      restSeconds: 50,
+      notes: 'Auto-scaled for Max mode: extended 35–45s hollow-body holds.',
+    },
+    'brisk-walking': {
+      exerciseId: 'easy-jogging',
+      targetMin: 25,
+      targetMax: 35,
+      notes: 'Auto-scaled for Max mode: 25–35 minute aerobic endurance run.',
+    },
+  };
+  const swap = maxSwaps[ex.exerciseId];
+  if (swap) return { ...ex, ...swap };
+  return {
+    ...ex,
+    setsMin: Math.max(3, ex.setsMax),
+    setsMax: Math.max(4, ex.setsMax + 1),
+    targetMin: Math.round(ex.targetMin * 1.35),
+    targetMax: Math.round(ex.targetMax * 1.45),
+    restSeconds: ex.restSeconds > 0 ? Math.max(45, ex.restSeconds - 15) : 0,
+    notes: `Auto-scaled for Max mode · ${ex.notes ?? ''}`.trim(),
+  };
+}
+
 /**
- * Returns workout templates adapted to the user's current equipment.
- * If the user adds a pull-up bar, Workout A automatically introduces Pull-ups
- * in place of Prone Reverse Snow Angels (preserving history for both).
+ * Returns workout templates adapted to BOTH the user's available equipment
+ * AND their selected Intensity Mode (Easy / Moderate / Hard / Max).
  */
-export function getAdaptedTemplates(availableEquipment: EquipmentItem[]): WorkoutTemplate[] {
+export function getAdaptedTemplates(
+  availableEquipment: EquipmentItem[],
+  intensity: IntensityLevel = 'moderate'
+): WorkoutTemplate[] {
   const hasPullUpBar = availableEquipment.includes('pull_up_bar');
   const hasRings = availableEquipment.includes('gymnastic_rings');
 
+  const durationDelta =
+    intensity === 'easy' ? -5 : intensity === 'hard' ? 8 : intensity === 'max' ? 14 : 0;
+
   return BASE_WORKOUT_TEMPLATES.map((tpl) => {
+    let exercises = tpl.exercises.map((ex) => ({ ...ex }));
+    let subtitle = tpl.subtitle;
+
     if (tpl.id === 'workout-a' && (hasPullUpBar || hasRings)) {
-      return {
-        ...tpl,
-        subtitle: hasPullUpBar
-          ? 'Push, Squat, Pull-ups & Core'
-          : 'Push, Squat, Inverted Rows & Core',
-        exercises: tpl.exercises.map((ex) => {
-          if (ex.exerciseId === 'prone-reverse-snow-angels') {
-            return hasPullUpBar
-              ? {
-                  exerciseId: 'pull-ups',
-                  setsMin: 2,
-                  setsMax: 3,
-                  targetMin: 3,
-                  targetMax: 6,
-                  trackingType: 'reps',
-                  restSeconds: 120,
-                  notes: 'Unlocked via pull-up bar in Settings. Full dead-hang to chin-over-bar.',
-                }
-              : {
-                  exerciseId: 'inverted-rows',
-                  setsMin: 2,
-                  setsMax: 3,
-                  targetMin: 8,
-                  targetMax: 12,
-                  trackingType: 'reps',
-                  restSeconds: 90,
-                  notes: 'Unlocked via gymnastic rings in Settings.',
-                };
-          }
-          return ex;
-        }),
-      };
+      subtitle = hasPullUpBar
+        ? 'Push, Squat, Pull-ups & Core'
+        : 'Push, Squat, Inverted Rows & Core';
+      exercises = exercises.map((ex) => {
+        if (ex.exerciseId === 'prone-reverse-snow-angels') {
+          return hasPullUpBar
+            ? {
+                exerciseId: 'pull-ups',
+                setsMin: 2,
+                setsMax: 3,
+                targetMin: 3,
+                targetMax: 6,
+                trackingType: 'reps',
+                restSeconds: 120,
+                notes: 'Unlocked via pull-up bar in Settings. Full dead-hang to chin-over-bar.',
+              }
+            : {
+                exerciseId: 'inverted-rows',
+                setsMin: 2,
+                setsMax: 3,
+                targetMin: 8,
+                targetMax: 12,
+                trackingType: 'reps',
+                restSeconds: 90,
+                notes: 'Unlocked via gymnastic rings in Settings.',
+              };
+        }
+        return ex;
+      });
     }
 
     if (tpl.id === 'workout-b' && hasPullUpBar) {
-      return {
-        ...tpl,
-        exercises: tpl.exercises.map((ex) => {
-          if (ex.exerciseId === 'self-resisted-bicep-curls') {
-            return {
-              exerciseId: 'chin-ups',
-              setsMin: 2,
-              setsMax: 3,
-              targetMin: 4,
-              targetMax: 8,
-              trackingType: 'reps',
-              restSeconds: 120,
-              notes: 'Unlocked via pull-up bar in Settings. Controlled underhand grip.',
-            };
-          }
-          return ex;
-        }),
-      };
+      exercises = exercises.map((ex) => {
+        if (ex.exerciseId === 'self-resisted-bicep-curls') {
+          return {
+            exerciseId: 'chin-ups',
+            setsMin: 2,
+            setsMax: 3,
+            targetMin: 4,
+            targetMax: 8,
+            trackingType: 'reps',
+            restSeconds: 120,
+            notes: 'Unlocked via pull-up bar in Settings. Controlled underhand grip.',
+          };
+        }
+        return ex;
+      });
     }
 
-    return tpl;
+    const scaledExercises =
+      tpl.type === 'rest' || tpl.type === 'recovery'
+        ? exercises
+        : exercises.map((ex) => scaleExerciseForIntensity(ex, intensity));
+
+    return {
+      ...tpl,
+      subtitle,
+      estimatedDurationMin:
+        tpl.estimatedDurationMin > 0
+          ? Math.max(15, tpl.estimatedDurationMin + durationDelta)
+          : 0,
+      exercises: scaledExercises,
+    };
   });
 }
 
 export function getTemplateById(
   id: string,
-  availableEquipment: EquipmentItem[] = []
+  availableEquipment: EquipmentItem[] = [],
+  intensity: IntensityLevel = 'moderate'
 ): WorkoutTemplate | undefined {
-  return getAdaptedTemplates(availableEquipment).find((t) => t.id === id);
+  return getAdaptedTemplates(availableEquipment, intensity).find((t) => t.id === id);
 }
