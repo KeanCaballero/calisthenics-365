@@ -39,6 +39,15 @@ import type {
 } from '../types';
 import { playRestCompleteChime, triggerHaptic } from '../utils/audio';
 import { formatDuration, getLocalDateString } from '../utils/dates';
+import {
+  EXERCISE_TEMPO_PROFILES,
+  getHoldStopwatchVoiceCue,
+  getRestCountdownVoiceCue,
+  getVoiceCoachEnabled,
+  setVoiceCoachEnabled,
+  speakCoach,
+  stopVoiceCoach,
+} from '../utils/voiceCoach';
 import { ExerciseDetailModal } from './ExerciseDetailModal';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import {
@@ -172,11 +181,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return map;
   });
 
-  // Circular Rest Countdown Timer + Web Audio Mute Toggle
+  // Circular Rest Countdown Timer + Global Voice Coach Toggle
   const [restTotalSeconds, setRestTotalSeconds] = useState<number>(60);
   const [restSecondsLeft, setRestSecondsLeft] = useState<number>(0);
   const [restRunning, setRestRunning] = useState(false);
-  const [soundMuted, setSoundMuted] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => getVoiceCoachEnabled());
 
   // Built-in Isometric Hold Stopwatch
   const [holdRunning, setHoldRunning] = useState(false);
@@ -246,6 +255,39 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     return () => window.clearInterval(id);
   }, [isPaused, phase]);
 
+  // Stop any spoken coaching cleanly when leaving the workout screen
+  useEffect(() => {
+    return () => stopVoiceCoach();
+  }, []);
+
+  // Announce exercise transition when Voice Coach is active
+  useEffect(() => {
+    if (phase !== 'active' || !voiceEnabled) return;
+    const item = exercises[currentIndex];
+    const ex = item ? EXERCISE_MAP[item.exerciseId] : undefined;
+    if (!item || !ex) return;
+
+    const unitWord = item.trackingType.includes('seconds')
+      ? 'seconds'
+      : item.trackingType === 'minutes'
+        ? 'minutes'
+        : 'reps';
+    const sideSuffix = item.trackingType.includes('per_side') ? ' per side' : '';
+    const rangeText =
+      item.targetMin === item.targetMax
+        ? `${item.targetMin} ${unitWord}${sideSuffix}`
+        : `${item.targetMin} to ${item.targetMax} ${unitWord}${sideSuffix}`;
+
+    const intro =
+      currentIndex === 0
+        ? `Starting ${template.name}. First up: ${ex.name}. ${item.setsMin} sets of ${rangeText}.`
+        : `Next exercise: ${ex.name}. ${item.setsMin} sets of ${rangeText}.`;
+
+    speakCoach(intro, { interrupt: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentIndex, phase]);
+
+  // Rest countdown timer with spoken milestones (30s, 10s, 5, 3-2-1-Time!) + double chime + haptics
   useEffect(() => {
     if (!restRunning || restSecondsLeft <= 0) {
       if (restSecondsLeft <= 0 && restRunning) setRestRunning(false);
@@ -253,26 +295,43 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }
     const id = window.setInterval(() => {
       setRestSecondsLeft((prev) => {
-        if (prev <= 1) {
+        const next = prev - 1;
+        const cue = getRestCountdownVoiceCue(next, restTotalSeconds);
+        if (next <= 0) {
           setRestRunning(false);
-          if (!soundMuted) playRestCompleteChime();
+          if (voiceEnabled) {
+            playRestCompleteChime();
+            if (cue) speakCoach(cue, { interrupt: true, rate: 1.08 });
+          }
           triggerHaptic([120, 60, 120]);
           showToast({ message: 'Rest complete — ready for your next set!', tone: 'lime' });
           return 0;
         }
-        return prev - 1;
+        if (voiceEnabled && cue) {
+          speakCoach(cue, { interrupt: true, rate: 1.1 });
+        }
+        return next;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [restRunning, restSecondsLeft, soundMuted, showToast]);
+  }, [restRunning, restSecondsLeft, restTotalSeconds, voiceEnabled, showToast]);
 
+  // Isometric hold stopwatch with spoken 10s & target-reached callouts
   useEffect(() => {
     if (!holdRunning) return;
+    const targetSec = exercises[currentIndex]?.targetMin ?? 20;
     const id = window.setInterval(() => {
-      setHoldSeconds((s) => s + 1);
+      setHoldSeconds((prev) => {
+        const next = prev + 1;
+        if (voiceEnabled) {
+          const cue = getHoldStopwatchVoiceCue(next, targetSec);
+          if (cue) speakCoach(cue, { interrupt: true });
+        }
+        return next;
+      });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [holdRunning]);
+  }, [holdRunning, currentIndex, exercises, voiceEnabled]);
 
   useEffect(() => {
     setHoldRunning(false);
@@ -339,13 +398,47 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     setRestRunning(true);
   };
 
+  const toggleVoiceCoach = () => {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      setVoiceCoachEnabled(next);
+      if (next) {
+        speakCoach('Voice coach enabled.', { interrupt: true, force: true });
+      }
+      showToast({
+        message: next ? 'Voice Coach ON (tempo & countdowns)' : 'Voice Coach muted',
+        tone: next ? 'lime' : 'neutral',
+      });
+      return next;
+    });
+  };
+
   const toggleSetCompleted = (exerciseId: string, setNumber: number, restSec: number) => {
-    const existing = (setsByEx[exerciseId] ?? []).find((s) => s.setNumber === setNumber);
+    const setsList = setsByEx[exerciseId] ?? [];
+    const existing = setsList.find((s) => s.setNumber === setNumber);
     const nextCompleted = !existing?.completed;
     updateSet(exerciseId, setNumber, { completed: nextCompleted });
     if (nextCompleted) {
       triggerHaptic(35);
+      const allNowDone = setsList.every((s) =>
+        s.setNumber === setNumber ? true : s.completed
+      );
       if (restSec > 0) startRest(restSec);
+      if (voiceEnabled) {
+        if (allNowDone) {
+          speakCoach(
+            `Set ${setNumber} complete. Great job! ${
+              restSec > 0 ? `Rest ${restSec} seconds before the next exercise.` : ''
+            }`,
+            { interrupt: true }
+          );
+        } else {
+          speakCoach(
+            `Set ${setNumber} complete. ${restSec > 0 ? `Rest ${restSec} seconds.` : ''}`,
+            { interrupt: true }
+          );
+        }
+      }
     }
   };
 
@@ -508,6 +601,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
       clearWorkoutDraft();
       triggerHaptic([80, 40, 120]);
+      if (voiceEnabled) {
+        const milestoneNote =
+          newAchievements.length > 0 ? ' You unlocked a new milestone!' : '';
+        speakCoach(
+          `Workout complete! Great work, ${profile.name}. ${completedSets} sets saved.${milestoneNote}`,
+          { interrupt: true }
+        );
+      }
       setSavedSummary({ completedSets, totalReps, newAchievements });
       setPhase('summary');
     } finally {
@@ -616,6 +717,25 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleVoiceCoach}
+            aria-label={voiceEnabled ? 'Mute Voice Coach' : 'Enable Voice Coach'}
+            className={`pressable min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+              voiceEnabled
+                ? 'bg-[#A3E635]/14 border-[#A3E635]/40 text-[#BEF264]'
+                : 'bg-[#1F242D] border-[#2C323F] text-[#9CA3AF]'
+            }`}
+          >
+            <BlurIconSwap stateKey={voiceEnabled ? 'voice-on' : 'voice-off'}>
+              {voiceEnabled ? (
+                <Volume2 className="w-4 h-4 text-[#A3E635]" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
+              )}
+            </BlurIconSwap>
+            <span className="hidden sm:inline">{voiceEnabled ? 'Voice ON' : 'Muted'}</span>
+          </button>
           <div className="surface-inset flex items-center gap-1.5 rounded-xl px-3.5 min-h-[44px] text-sm font-mono tabular-nums">
             <Clock className="w-4 h-4 text-[#A3E635]" />
             <span>{formatDuration(elapsedSeconds)}</span>
@@ -727,7 +847,13 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => startRest(currentItem?.restSeconds || 60)}
+            onClick={() => {
+              const target = currentItem?.restSeconds || 60;
+              startRest(target);
+              if (voiceEnabled) {
+                speakCoach(`Rest ${target} seconds.`, { interrupt: true });
+              }
+            }}
             className="pressable min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6]"
           >
             Start {currentItem?.restSeconds || 60}s
@@ -744,15 +870,15 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSoundMuted((m) => !m)}
-            aria-label={soundMuted ? 'Unmute rest chime' : 'Mute rest chime'}
+            onClick={toggleVoiceCoach}
+            aria-label={voiceEnabled ? 'Mute voice and rest chime' : 'Unmute voice and rest chime'}
             className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
           >
-            <BlurIconSwap stateKey={soundMuted ? 'muted' : 'sound'}>
-              {soundMuted ? (
-                <VolumeX className="w-4 h-4" />
-              ) : (
+            <BlurIconSwap stateKey={voiceEnabled ? 'sound' : 'muted'}>
+              {voiceEnabled ? (
                 <Volume2 className="w-4 h-4 text-[#A3E635]" />
+              ) : (
+                <VolumeX className="w-4 h-4" />
               )}
             </BlurIconSwap>
           </button>
@@ -800,6 +926,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                     kind={currentExercise.illustrationKey}
                     exerciseName={currentExercise.name}
                     interactive
+                    voiceAllowed={voiceEnabled}
                     className="w-full h-52"
                   />
                 </div>
@@ -811,6 +938,19 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       <Badge tone="neutral">{currentExercise.difficulty}</Badge>
                     </div>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tempo = EXERCISE_TEMPO_PROFILES[currentExercise.illustrationKey];
+                          speakCoach(
+                            `${currentExercise.name}. ${tempo?.spokenIntro ?? ''} ${currentExercise.breathingGuidance}`,
+                            { interrupt: true, force: true }
+                          );
+                        }}
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#A3E635]/12 border border-[#A3E635]/30 text-[#BEF264] hover:bg-[#A3E635]/20"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" /> Cue
+                      </button>
                       <button
                         type="button"
                         onClick={() => setDetailExercise(currentExercise)}
@@ -879,7 +1019,19 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setHoldRunning((r) => !r)}
+                      onClick={() =>
+                        setHoldRunning((r) => {
+                          const next = !r;
+                          if (voiceEnabled) {
+                            if (next) {
+                              speakCoach('Hold started. Breathe steady.', { interrupt: true });
+                            } else {
+                              speakCoach(`Hold complete. ${holdSeconds} seconds.`, { interrupt: true });
+                            }
+                          }
+                          return next;
+                        })
+                      }
                       className="pressable min-h-[44px] px-4 rounded-xl bg-sky-400 text-[#0E1013] font-semibold text-xs inline-flex items-center gap-1.5"
                     >
                       {holdRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}

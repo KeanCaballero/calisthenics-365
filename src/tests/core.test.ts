@@ -14,7 +14,12 @@ import {
   getWeeklySummary,
 } from '../services/metrics';
 import { evaluateExerciseProgression } from '../services/progression';
-import type { RecoveryLog, ScheduleOverride, SetLog, WorkoutSession } from '../types';
+import {
+  EXERCISE_TEMPO_PROFILES,
+  getHoldStopwatchVoiceCue,
+  getRestCountdownVoiceCue,
+} from '../utils/voiceCoach';
+import type { IllustrationKey, RecoveryLog, ScheduleOverride, SetLog, WorkoutSession } from '../types';
 
 describe('Calisthenics 365 Core Domain & Persistence', () => {
   it('prepopulates Kean profile with accurate BMI (~19.7) and protein range (90-110g)', () => {
@@ -267,5 +272,44 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     });
     expect(validCheck.valid).toBe(true);
     await testDb.delete();
+  });
+
+  it('provides spoken tempo scripts for all 18 movement patterns and accurate countdown/hold cues', () => {
+    const keys: IllustrationKey[] = [
+      'pushup',
+      'squat',
+      'snow_angel',
+      'glute_bridge',
+      'dead_bug',
+      'pike_pushup',
+      'lunge',
+      'bicep_curl',
+      'hip_hinge',
+      'side_plank',
+      'ytw_raise',
+      'pullup',
+      'hollow_hold',
+      'l_sit',
+      'handstand',
+      'cardio',
+      'mobility',
+      'calf_raise',
+    ];
+    for (const k of keys) {
+      const profile = EXERCISE_TEMPO_PROFILES[k];
+      expect(profile).toBeDefined();
+      expect(profile.spokenPhases.length).toBe(profile.phases.length);
+      expect(profile.spokenIntro.length).toBeGreaterThan(10);
+    }
+
+    expect(getRestCountdownVoiceCue(30, 90)).toBe('30 seconds left');
+    expect(getRestCountdownVoiceCue(10, 60)).toBe('10 seconds. Get ready.');
+    expect(getRestCountdownVoiceCue(3, 60)).toBe('3');
+    expect(getRestCountdownVoiceCue(0, 60)).toBe('Time! Next set.');
+    expect(getRestCountdownVoiceCue(42, 90)).toBeNull();
+
+    expect(getHoldStopwatchVoiceCue(10, 20)).toBe('10 seconds');
+    expect(getHoldStopwatchVoiceCue(20, 20)).toBe('20 seconds! Target reached.');
+    expect(getHoldStopwatchVoiceCue(7, 20)).toBeNull();
   });
 });

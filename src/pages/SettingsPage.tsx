@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Smartphone,
   Upload,
+  Volume2,
 } from 'lucide-react';
 import { db } from '../db/database';
 import { useProfile } from '../hooks/useAppData';
@@ -19,6 +20,11 @@ import {
 import { calculateBmi, calculateProteinTarget } from '../services/metrics';
 import type { BackupPayload, EquipmentItem, ExperienceLevel } from '../types';
 import { formatShortDate } from '../utils/dates';
+import {
+  getVoiceCoachEnabled,
+  setVoiceCoachEnabled,
+  speakCoach,
+} from '../utils/voiceCoach';
 import { CloudSyncCard } from '../components/CloudSyncCard';
 import { HoldToConfirmButton, SquashToggle } from '../components/MicroInteractions';
 import { useToast } from '../components/ToastProvider';
@@ -85,6 +91,7 @@ export const SettingsPage: React.FC = () => {
   const [unitSystem, setUnitSystem] = useState<'metric' | 'imperial'>('metric');
   const [calorieTarget, setCalorieTarget] = useState('');
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [voiceCoachOn, setVoiceCoachOn] = useState<boolean>(() => getVoiceCoachEnabled());
   const [appearance, setAppearance] = useState<'dark' | 'oled'>('dark');
 
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -417,6 +424,37 @@ export const SettingsPage: React.FC = () => {
             onChange={setNotificationsEnabled}
             label="Local workout reminders"
           />
+          <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3 pt-2 border-t border-[#222731]">
+            <div className="flex-1 min-w-[240px]">
+              <SquashToggle
+                checked={voiceCoachOn}
+                onChange={(next) => {
+                  setVoiceCoachOn(next);
+                  setVoiceCoachEnabled(next);
+                  if (next) {
+                    speakCoach('Voice coach ready. Two seconds down, one second pause, one second press.', {
+                      interrupt: true,
+                      force: true,
+                    });
+                  }
+                }}
+                label="Voice Coach (Spoken Tempo & Rest Countdowns)"
+                description="Offline Web Speech cues for rep tempo, 30s/10s/3-2-1 rest countdowns, isometric holds, and completions."
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                speakCoach(
+                  'Standard push-ups. Two seconds down, one second pause, one second press. Rest countdown: 3, 2, 1, Time!',
+                  { interrupt: true, force: true }
+                )
+              }
+              className="pressable min-h-[46px] px-4 rounded-xl bg-[#1F242D] hover:bg-[#29303C] border border-[#2F3645] text-xs font-semibold text-[#BEF264] inline-flex items-center gap-2"
+            >
+              <Volume2 className="w-4 h-4 text-[#A3E635]" /> Test Voice Coach
+            </button>
+          </div>
         </Card>
 
         <div className="flex justify-end">

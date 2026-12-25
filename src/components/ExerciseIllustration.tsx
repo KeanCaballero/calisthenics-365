@@ -1,35 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { ExternalLink, Pause, Play } from 'lucide-react';
+import { ExternalLink, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { IllustrationKey } from '../types';
+import {
+  EXERCISE_TEMPO_PROFILES,
+  speakCoach,
+  stopVoiceCoach,
+} from '../utils/voiceCoach';
 
 interface Props {
   kind: IllustrationKey;
   exerciseName?: string;
   className?: string;
   interactive?: boolean;
+  /** Allow external voice mute sync from ActiveWorkoutSession */
+  voiceAllowed?: boolean;
 }
-
-const TEMPO_CUES: Record<IllustrationKey, { label: string; phases: string[]; cycleSec: number }> = {
-  pushup: { label: '2s DOWN · 1s PAUSE · 1s PRESS', phases: ['Lowering chest', 'Hold above floor', 'Press to lockout'], cycleSec: 3.4 },
-  squat: { label: '2s DESCEND · 1s DEPTH · 1s DRIVE', phases: ['Hips back & down', 'Parallel depth', 'Drive through heels'], cycleSec: 3.4 },
-  snow_angel: { label: 'SLOW SCAPULAR SWEEP', phases: ['Overhead reach', 'Wide arc sweep', 'Squeeze blades'], cycleSec: 3.8 },
-  glute_bridge: { label: '1s DRIVE · 1s SQUEEZE · 2s LOWER', phases: ['Drive through heels', 'Glute squeeze', 'Controlled lower'], cycleSec: 3.2 },
-  dead_bug: { label: 'ALTERNATE OPPOSITE LIMBS', phases: ['Extend R leg + L arm', 'Return & brace', 'Extend L leg + R arm'], cycleSec: 4.0 },
-  pike_pushup: { label: 'HEAD FORWARD OF HANDS', phases: ['Lower crown forward', 'Bottom control', 'Press vertically'], cycleSec: 3.4 },
-  lunge: { label: 'STEP BACK · DROP KNEE · DRIVE', phases: ['Step back & drop', '90° knee bend', 'Drive front heel'], cycleSec: 3.4 },
-  bicep_curl: { label: 'CONTROLLED SELF-RESISTANCE', phases: ['Curl against pressure', 'Peak squeeze', 'Slow eccentric'], cycleSec: 3.2 },
-  hip_hinge: { label: 'FLAT BACK · LEVEL HIPS', phases: ['Hinge hips back', 'Hamstring stretch', 'Drive hips tall'], cycleSec: 3.6 },
-  side_plank: { label: 'ISOMETRIC BRACE · BREATHE', phases: ['Pack shoulder', 'Hold straight line', 'Steady breathing'], cycleSec: 3.2 },
-  ytw_raise: { label: 'Y → T → W SCAPULAR CYCLE', phases: ['Y Overhead Lift', 'T Lateral Squeeze', 'W External Rotation'], cycleSec: 4.2 },
-  pullup: { label: 'DEAD HANG → CHIN OVER BAR', phases: ['Depress blades & pull', 'Chin over bar', 'Controlled lower'], cycleSec: 3.4 },
-  hollow_hold: { label: 'LUMBAR PRESSED TO FLOOR', phases: ['Flatten lower back', 'Active hollow brace', 'Controlled breaths'], cycleSec: 3.2 },
-  l_sit: { label: 'DEPRESS SHOULDERS · LOCK ARMS', phases: ['Push down hard', 'Hold tucked lift', 'Locked elbows'], cycleSec: 3.2 },
-  handstand: { label: 'STACK WRISTS · SHOULDERS · HIPS', phases: ['Push tall', 'Hollow core line', 'Controlled balance'], cycleSec: 3.4 },
-  cardio: { label: 'BRISK CONVERSATIONAL PACE', phases: ['Purposeful stride', 'Arm swing cadence', 'Steady nasal breath'], cycleSec: 1.8 },
-  mobility: { label: 'SLOW CONTROLLED FLOW', phases: ['Inhale open', 'Smooth transition', 'Exhale deepen'], cycleSec: 3.8 },
-  calf_raise: { label: '1s RISE · 1s PEAK · 2s LOWER', phases: ['Rise onto toes', 'Peak contraction', 'Slow 2s lower'], cycleSec: 3.0 },
-};
 
 /**
  * Live 60fps animated biomechanical SVG exercise demonstrator.
@@ -42,25 +28,40 @@ export const ExerciseIllustration: React.FC<Props> = ({
   exerciseName,
   className = 'w-full h-44',
   interactive = false,
+  voiceAllowed = true,
 }) => {
   const reduced = useReducedMotion();
   const [playing, setPlaying] = useState(!reduced);
   const [slowMo, setSlowMo] = useState(false);
+  const [voicePacerOn, setVoicePacerOn] = useState(false);
   const [tabHidden, setTabHidden] = useState(false);
   const [phaseIdx, setPhaseIdx] = useState(0);
 
-  const meta = TEMPO_CUES[kind] ?? TEMPO_CUES.pushup;
-  const activeDuration = slowMo ? meta.cycleSec * 1.8 : meta.cycleSec;
+  const meta = EXERCISE_TEMPO_PROFILES[kind] ?? EXERCISE_TEMPO_PROFILES.pushup;
+  const activeDuration = slowMo ? meta.cycleSec * 1.65 : meta.cycleSec;
   const isAnimating = playing && !tabHidden && !reduced;
+  const shouldSpeakPacer = interactive && voicePacerOn && voiceAllowed && isAnimating;
 
-  // Pause infinite animations when tab is hidden (motion-advanced Rule 2)
+  // Pause infinite animations & voice when tab is hidden (motion-advanced Rule 2)
   useEffect(() => {
-    const onVisibility = () => setTabHidden(document.visibilityState === 'hidden');
+    const onVisibility = () => {
+      const hidden = document.visibilityState === 'hidden';
+      setTabHidden(hidden);
+      if (hidden) stopVoiceCoach();
+    };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopVoiceCoach();
+    };
   }, []);
 
-  // Sync live phase cue readout with animation loop
+  // Reset phase index when switching exercise
+  useEffect(() => {
+    setPhaseIdx(0);
+  }, [kind]);
+
+  // Sync live phase cue readout (and optional spoken tempo pacer) with animation loop
   useEffect(() => {
     if (!isAnimating) return;
     const stepMs = Math.round((activeDuration * 1000) / meta.phases.length);
@@ -69,6 +70,32 @@ export const ExerciseIllustration: React.FC<Props> = ({
     }, stepMs);
     return () => window.clearInterval(id);
   }, [isAnimating, activeDuration, meta.phases.length]);
+
+  // Speak each tempo phase live when Voice Pacer is toggled ON
+  useEffect(() => {
+    if (!shouldSpeakPacer) return;
+    const spokenCue = meta.spokenPhases[phaseIdx];
+    if (spokenCue) {
+      speakCoach(spokenCue, {
+        interrupt: true,
+        rate: slowMo ? 0.92 : 1.08,
+        force: true,
+      });
+    }
+  }, [shouldSpeakPacer, phaseIdx, meta.spokenPhases, slowMo]);
+
+  const handleToggleVoicePacer = () => {
+    setVoicePacerOn((prev) => {
+      const next = !prev;
+      if (next) {
+        if (!playing) setPlaying(true);
+        speakCoach(meta.spokenIntro, { interrupt: true, force: true });
+      } else {
+        stopVoiceCoach();
+      }
+      return next;
+    });
+  };
 
   const loopTransition = isAnimating
     ? {
@@ -768,6 +795,24 @@ export const ExerciseIllustration: React.FC<Props> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={handleToggleVoicePacer}
+              aria-label={voicePacerOn ? 'Stop voice tempo pacer' : 'Start voice tempo pacer'}
+              title="Spoken tempo pacer (e.g. Down 2, Pause, Press)"
+              className={`pressable px-2 py-1 rounded-lg text-[10px] font-mono font-semibold border inline-flex items-center gap-1 ${
+                voicePacerOn
+                  ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
+                  : 'bg-[#171B22] border-[#262C38] text-[#D1D5DB] hover:border-[#373E4D]'
+              }`}
+            >
+              {voicePacerOn ? (
+                <Volume2 className="w-3 h-3" />
+              ) : (
+                <VolumeX className="w-3 h-3 text-[#9CA3AF]" />
+              )}
+              <span>Voice</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setSlowMo((s) => !s)}
               className={`pressable px-2 py-1 rounded-lg text-[10px] font-mono font-semibold border ${
                 slowMo
@@ -780,7 +825,12 @@ export const ExerciseIllustration: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              onClick={() => setPlaying((p) => !p)}
+              onClick={() => {
+                setPlaying((p) => {
+                  if (p) stopVoiceCoach();
+                  return !p;
+                });
+              }}
               aria-label={playing ? 'Pause form animation' : 'Play form animation'}
               className="pressable w-7 h-7 rounded-lg bg-[#171B22] border border-[#262C38] flex items-center justify-center text-[#E5E7EB]"
             >
@@ -797,12 +847,18 @@ export const ExerciseIllustration: React.FC<Props> = ({
         </svg>
       </div>
 
-      {/* Bottom tempo strip & optional real video guide button */}
+      {/* Bottom tempo strip (tap to hear spoken tempo guide) & optional real video link */}
       {interactive && (
         <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1 border-t border-[#1D222C] bg-[#12151B]/80">
-          <span className="text-[10px] font-mono text-[#9CA3AF] truncate">
-            {meta.label}
-          </span>
+          <button
+            type="button"
+            onClick={() => speakCoach(meta.spokenIntro, { interrupt: true, force: true })}
+            className="pressable text-[10px] font-mono text-[#9CA3AF] hover:text-[#BEF264] truncate text-left inline-flex items-center gap-1"
+            title="Tap to hear tempo coaching cue"
+          >
+            <Volume2 className="w-3 h-3 shrink-0 text-[#A3E635]" />
+            <span className="truncate">{meta.label}</span>
+          </button>
           {videoUrl && (
             <a
               href={videoUrl}
