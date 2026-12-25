@@ -903,61 +903,85 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                           : 'bg-[#101216] border-[#222731]'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <span className="w-9 h-9 rounded-xl bg-[#1A1E25] border border-[#2B3240] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
-                            #{set.setNumber}
-                          </span>
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-9 h-9 shrink-0 rounded-xl bg-[#1A1E25] border border-[#2B3240] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
+                              #{set.setNumber}
+                            </span>
 
-                          {/* 48px +/- Value Stepper */}
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label={`Decrease set ${set.setNumber} ${unitLabel}`}
-                              onClick={() =>
-                                updateSet(currentItem.exerciseId, set.setNumber, {
-                                  completedValue: Math.max(0, set.completedValue - 1),
-                                })
-                              }
-                              className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
-                            >
-                              <Minus className="w-4 h-4" />
-                            </button>
-                            <div className="w-16 text-center">
-                              <input
-                                type="number"
-                                min={0}
-                                max={300}
-                                aria-label={`Set ${set.setNumber} ${unitLabel}`}
-                                value={set.completedValue}
-                                onChange={(e) =>
+                            {/* 44px +/- Value Stepper */}
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Decrease set ${set.setNumber} ${unitLabel}`}
+                                onClick={() =>
                                   updateSet(currentItem.exerciseId, set.setNumber, {
-                                    completedValue: Math.max(0, Number(e.target.value) || 0),
+                                    completedValue: Math.max(0, set.completedValue - 1),
                                   })
                                 }
-                                className="w-full text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-2 font-mono text-base font-bold tabular-nums text-[#F3F4F6]"
-                              />
-                              <span className="text-[10px] text-[#9CA3AF] uppercase block mt-0.5">
-                                {unitLabel}
-                              </span>
+                                className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <div className="w-14 text-center">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={300}
+                                  aria-label={`Set ${set.setNumber} ${unitLabel}`}
+                                  value={set.completedValue}
+                                  onChange={(e) =>
+                                    updateSet(currentItem.exerciseId, set.setNumber, {
+                                      completedValue: Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  className="no-spinner w-full text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-2 font-mono text-base font-bold tabular-nums text-[#F3F4F6]"
+                                />
+                                <span className="text-[10px] text-[#9CA3AF] uppercase block mt-0.5">
+                                  {unitLabel}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Increase set ${set.setNumber} ${unitLabel}`}
+                                onClick={() =>
+                                  updateSet(currentItem.exerciseId, set.setNumber, {
+                                    completedValue: Math.min(300, set.completedValue + 1),
+                                  })
+                                }
+                                className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={`Increase set ${set.setNumber} ${unitLabel}`}
-                              onClick={() =>
-                                updateSet(currentItem.exerciseId, set.setNumber, {
-                                  completedValue: Math.min(300, set.completedValue + 1),
-                                })
-                              }
-                              className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
-                            >
-                              <Plus className="w-4 h-4" />
-                            </button>
                           </div>
+
+                          {/* Mobile primary complete button aligned cleanly on row 1 */}
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: motionTokens.scale.press }}
+                            transition={springs.snappy}
+                            onClick={() =>
+                              toggleSetCompleted(
+                                currentItem.exerciseId,
+                                set.setNumber,
+                                currentItem.restSeconds
+                              )
+                            }
+                            aria-label={`Mark set ${set.setNumber} completed`}
+                            className={`sm:hidden cursor-pointer shrink-0 w-12 h-12 rounded-xl flex items-center justify-center border ${
+                              set.completed
+                                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
+                                : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                            }`}
+                          >
+                            <Check className="w-5 h-5 stroke-[2.5]" />
+                          </motion.button>
                         </div>
 
-                        {/* RIR + Effort + Large 48px Complete Toggle */}
-                        <div className="flex items-center gap-2 ml-auto">
+                        {/* RIR + Effort + Desktop Complete Toggle */}
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
                           <div className="flex items-center gap-1 rounded-xl bg-[#15181D] border border-[#262B35] px-2 py-1">
                             <span className="text-[10px] font-semibold text-[#9CA3AF] mr-0.5">
                               RIR
@@ -988,7 +1012,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                 difficulty: e.target.value as DraftSet['difficulty'],
                               })
                             }
-                            className="min-h-[44px] rounded-xl bg-[#15181D] border border-[#262B35] px-2.5 text-xs text-[#F3F4F6]"
+                            className="h-11 rounded-xl bg-[#15181D] border border-[#262B35] px-3 text-xs text-[#F3F4F6]"
                           >
                             <option value="easy">Easy</option>
                             <option value="moderate">Moderate</option>
@@ -1007,8 +1031,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                 currentItem.restSeconds
                               )
                             }
-                            aria-label={`Mark set ${set.setNumber} completed`}
-                            className={`cursor-pointer w-12 h-12 rounded-xl flex items-center justify-center border ${
+                            aria-label={`Mark set ${set.setNumber} completed desktop`}
+                            className={`hidden sm:flex cursor-pointer shrink-0 w-12 h-12 rounded-xl items-center justify-center border ${
                               set.completed
                                 ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
                                 : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'

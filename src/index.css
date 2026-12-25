@@ -67,6 +67,16 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+/* Clean custom steppers without browser spin buttons */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinner {
+  -moz-appearance: textfield;
+}
+
 /* Visible accessible keyboard focus rings (ui-ux-pro-max priority #1) */
 :focus-visible {
   outline: 2px solid #A3E635;

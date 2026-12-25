@@ -214,35 +214,40 @@ export const RecoveryPage: React.FC = () => {
                     {waterLiters.toFixed(2)} L
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Remove 250 ml water"
-                    onClick={() => setWaterLiters((w) => Math.max(0, Math.round((w - 0.25) * 100) / 100))}
-                    className="pressable min-w-[38px] min-h-[38px] rounded-lg bg-[#1F242D] flex items-center justify-center text-[#E5E7EB]"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={4.5}
-                    step={0.25}
-                    value={waterLiters}
-                    onChange={(e) => setWaterLiters(Number(e.target.value))}
-                    className="flex-1 accent-sky-400"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Add 250 ml water"
-                    onClick={() => setWaterLiters((w) => Math.min(5, Math.round((w + 0.25) * 100) / 100))}
-                    className="pressable min-w-[38px] min-h-[38px] rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center font-semibold text-xs px-2 gap-0.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    250ml
-                  </button>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={4.5}
+                  step={0.25}
+                  value={waterLiters}
+                  onChange={(e) => setWaterLiters(Number(e.target.value))}
+                  className="w-full accent-sky-400"
+                />
+                <div className="flex items-center justify-between gap-2 mt-2">
+                  <p className="text-[11px] text-[#6B7280]">Aim for ~2.0–3.0 L</p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Remove 250 ml water"
+                      onClick={() =>
+                        setWaterLiters((w) => Math.max(0, Math.round((w - 0.25) * 100) / 100))
+                      }
+                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-[#1F242D] hover:bg-[#29303C] text-[11px] font-semibold text-[#E5E7EB] inline-flex items-center gap-0.5"
+                    >
+                      <Minus className="w-3 h-3" /> 250ml
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Add 250 ml water"
+                      onClick={() =>
+                        setWaterLiters((w) => Math.min(5, Math.round((w + 0.25) * 100) / 100))
+                      }
+                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-0.5"
+                    >
+                      <Plus className="w-3 h-3" /> 250ml
+                    </button>
+                  </div>
                 </div>
-                <p className="text-[11px] text-[#6B7280] mt-1">Aim for ~2.0–3.0 L/day</p>
               </div>
             </div>
 
