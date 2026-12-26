@@ -295,9 +295,9 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {/* Intro Banner */}
-      <div className="rounded-2xl bg-[#161D17] border border-[#A3E635]/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1 max-w-2xl">
-          <div className="flex items-center gap-2">
+      <div className="rounded-2xl bg-[#161D17] border border-[#A3E635]/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 overflow-hidden">
+        <div className="space-y-1.5 min-w-0 flex-1 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone="lime">
               <Sparkles className="w-3 h-3" /> 2-Way ChatGPT Bridge
             </Badge>
@@ -305,10 +305,10 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
               <ShieldCheck className="w-3 h-3" /> Zero API Keys · Privacy-Safe
             </Badge>
           </div>
-          <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+          <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wide text-[#F3F4F6] break-words">
             Coach with ChatGPT, Train in Calisthenics 365
           </h2>
-          <p className="text-xs sm:text-sm text-[#9CA3AF] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#9CA3AF] leading-relaxed break-words">
             Copy your last 30 days of stats into ChatGPT, then paste ChatGPT&apos;s reply right back
             here to auto-import the workout (matching your library and auto-creating any new
             exercises).
@@ -531,25 +531,38 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
                 {previewItems.map((item, idx) => (
                   <li
                     key={`${item.exercise.id}-${idx}`}
-                    className="rounded-xl bg-[#15181D] border border-[#222731] p-3 flex flex-wrap items-center justify-between gap-2"
+                    className="rounded-xl bg-[#15181D] border border-[#222731] p-3 space-y-2.5"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-bold text-[#F3F4F6]">
-                          {idx + 1}. {item.exercise.name}
-                        </span>
-                        <Badge tone={item.isNewCustom ? 'sky' : 'lime'}>
-                          {item.isNewCustom ? 'New Custom' : 'Matched Library'}
-                        </Badge>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-[#F3F4F6]">
+                            {idx + 1}. {item.exercise.name}
+                          </span>
+                          <Badge tone={item.isNewCustom ? 'sky' : 'lime'}>
+                            {item.isNewCustom ? 'New Custom' : 'Matched Library'}
+                          </Badge>
+                        </div>
+                        {item.templateExercise.notes && (
+                          <p className="text-[11px] text-[#9CA3AF] mt-1 leading-snug">
+                            {item.templateExercise.notes}
+                          </p>
+                        )}
                       </div>
-                      {item.templateExercise.notes && (
-                        <p className="text-[11px] text-[#9CA3AF] mt-0.5 line-clamp-1">
-                          {item.templateExercise.notes}
-                        </p>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => removePreviewItem(idx)}
+                        aria-label={`Remove ${item.exercise.name}`}
+                        className="pressable shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-[#1F242D] text-[#9CA3AF] hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#222731]/70">
+                      <span className="text-[10px] uppercase tracking-wider text-[#6B7280] mr-1">
+                        Prescription
+                      </span>
                       <input
                         type="number"
                         min={1}
@@ -562,7 +575,7 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
                         }}
                         className="w-12 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
                       />
-                      <span className="text-[11px] text-[#6B7280]">×</span>
+                      <span className="text-[11px] text-[#6B7280]">sets ×</span>
                       <input
                         type="number"
                         min={1}
@@ -578,21 +591,13 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
                         }}
                         className="w-14 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
                       />
-                      <span className="text-[10px] text-[#9CA3AF] w-7">
+                      <span className="text-[11px] text-[#9CA3AF]">
                         {item.templateExercise.trackingType.includes('seconds')
                           ? 'sec'
                           : item.templateExercise.trackingType === 'minutes'
                             ? 'min'
                             : 'reps'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => removePreviewItem(idx)}
-                        aria-label={`Remove ${item.exercise.name}`}
-                        className="pressable w-8 h-8 flex items-center justify-center rounded-lg bg-[#1F242D] text-[#9CA3AF] hover:text-rose-400"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </li>
                 ))}
