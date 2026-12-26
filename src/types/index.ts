@@ -115,6 +115,8 @@ export interface Exercise {
   harderVariations: string[];
   safetyNotes: string;
   illustrationKey: IllustrationKey;
+  isCustom?: boolean;
+  createdAt?: string;
 }
 
 export interface ProgramPhase {
@@ -155,7 +157,17 @@ export interface WorkoutTemplate {
   estimatedDurationMin: number;
   exercises: TemplateExercise[];
   description: string;
+  isCustom?: boolean;
+  source?: 'chatgpt' | 'manual';
+  coachNotes?: string;
+  createdAt?: string;
 }
+
+export type AiPromptPreset =
+  | 'build_workout'
+  | 'review_progress'
+  | 'break_plateau'
+  | 'meal_plan';
 
 export interface ScheduleOverride {
   id: string;
@@ -294,5 +306,7 @@ export interface BackupPayload {
     recoveryLogs: RecoveryLog[];
     scheduleOverrides: ScheduleOverride[];
     achievements: AchievementRecord[];
+    customExercises?: Exercise[];
+    customWorkouts?: WorkoutTemplate[];
   };
 }

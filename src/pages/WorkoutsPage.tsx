@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BookOpen, Clock, Dumbbell, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { BookOpen, Clock, Dumbbell, Play, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { EXERCISE_MAP } from '../data/exercises';
 import { getAdaptedTemplates } from '../data/program';
 import {
+  useBodyMeasurements,
+  useCustomExercises,
+  useCustomWorkouts,
+  useNutritionLogs,
   useProfile,
   useRecoveryLogs,
   useSetLogs,
@@ -16,6 +20,7 @@ import {
   loadWorkoutDraft,
   type SavedWorkoutDraft,
 } from '../components/ActiveWorkoutSession';
+import { AiCoachBridgePanel } from '../components/AiCoachBridgePanel';
 import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ExerciseLibraryTab } from '../components/ExerciseLibraryTab';
 import { Badge, Card, PageSkeleton, SectionHeader } from '../components/UiPrimitives';
@@ -25,33 +30,64 @@ export const WorkoutsPage: React.FC = () => {
   const profile = useProfile();
   const sessions = useWorkoutSessions();
   const setLogs = useSetLogs();
+  const bodyMeasurements = useBodyMeasurements();
+  const nutritionLogs = useNutritionLogs();
   const recoveryLogs = useRecoveryLogs();
+  const customExercises = useCustomExercises();
+  const customWorkouts = useCustomWorkouts();
 
-  const [tab, setTab] = useState<'templates' | 'library'>('templates');
+  const [tab, setTab] = useState<'templates' | 'library' | 'ai'>(() =>
+    searchParams.get('tab') === 'ai'
+      ? 'ai'
+      : searchParams.get('tab') === 'library'
+        ? 'library'
+        : 'templates'
+  );
   const [activeTemplate, setActiveTemplate] = useState<WorkoutTemplate | null>(null);
   const [resumingDraft, setResumingDraft] = useState<SavedWorkoutDraft | null>(null);
   const [savedDraft, setSavedDraft] = useState<SavedWorkoutDraft | null>(() =>
     loadWorkoutDraft()
   );
 
-  const templates = profile
-    ? getAdaptedTemplates(
-        profile.availableEquipment,
-        profile.intensityLevel ?? 'moderate'
-      ).filter((t) => t.type !== 'rest')
-    : [];
+  const builtInTemplates = useMemo(
+    () =>
+      profile
+        ? getAdaptedTemplates(
+            profile.availableEquipment,
+            profile.intensityLevel ?? 'moderate'
+          ).filter((t) => t.type !== 'rest')
+        : [],
+    [profile]
+  );
+
+  const allTemplates = useMemo(
+    () => [...builtInTemplates, ...customWorkouts],
+    [builtInTemplates, customWorkouts]
+  );
+
+  const exerciseMap = useMemo(
+    () => ({
+      ...EXERCISE_MAP,
+      ...Object.fromEntries(customExercises.map((e) => [e.id, e])),
+    }),
+    [customExercises]
+  );
 
   useEffect(() => {
+    const requestedTab = searchParams.get('tab');
+    if (requestedTab === 'ai' || requestedTab === 'library' || requestedTab === 'templates') {
+      setTab(requestedTab);
+    }
     const startId = searchParams.get('start');
-    if (startId && templates.length > 0 && !activeTemplate) {
-      const match = templates.find((t) => t.id === startId);
+    if (startId && allTemplates.length > 0 && !activeTemplate) {
+      const match = allTemplates.find((t) => t.id === startId);
       if (match) {
         setActiveTemplate(match);
         setResumingDraft(null);
         setSearchParams({}, { replace: true });
       }
     }
-  }, [searchParams, templates, activeTemplate, setSearchParams]);
+  }, [searchParams, allTemplates, activeTemplate, setSearchParams]);
 
   if (!profile) return <PageSkeleton />;
 
@@ -64,6 +100,7 @@ export const WorkoutsPage: React.FC = () => {
         allSessions={sessions}
         allSetLogs={setLogs}
         recoveryLogs={recoveryLogs}
+        customExercises={customExercises}
         onFinish={() => {
           setActiveTemplate(null);
           setResumingDraft(null);
@@ -79,20 +116,20 @@ export const WorkoutsPage: React.FC = () => {
   }
 
   const draftTemplate = savedDraft
-    ? templates.find((t) => t.id === savedDraft.templateId)
+    ? allTemplates.find((t) => t.id === savedDraft.templateId)
     : null;
 
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Workouts & Exercise Library"
-        subtitle="Launch Training Focus Mode with 48px set steppers, circular rest ring, and crash-safe auto-save, or study technique guides."
+        subtitle="Launch Training Focus Mode with 48px set steppers, circular rest ring, and voice coaching, or import custom workouts from ChatGPT."
         action={
-          <div className="inline-flex rounded-xl bg-[#15181D] border border-[#262B35] p-1">
+          <div className="inline-flex flex-wrap rounded-xl bg-[#15181D] border border-[#262B35] p-1 gap-0.5">
             <button
               type="button"
               onClick={() => setTab('templates')}
-              className={`pressable min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold ${
+              className={`pressable min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold ${
                 tab === 'templates'
                   ? 'bg-[#A3E635] text-[#0E1013]'
                   : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
@@ -103,20 +140,31 @@ export const WorkoutsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setTab('library')}
-              className={`pressable min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold ${
+              className={`pressable min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold ${
                 tab === 'library'
                   ? 'bg-[#A3E635] text-[#0E1013]'
                   : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" /> Exercise Library
+              <BookOpen className="w-3.5 h-3.5" /> Library
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ai')}
+              className={`pressable min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold ${
+                tab === 'ai'
+                  ? 'bg-[#A3E635] text-[#0E1013]'
+                  : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" /> AI Coach Bridge
             </button>
           </div>
         }
       />
 
       {/* Quick Self-Challenge & Auto-Intensity Switcher */}
-      <ChallengeIntensityBar profile={profile} compact />
+      {tab !== 'ai' && <ChallengeIntensityBar profile={profile} compact />}
 
       {/* Crash-Safe Draft Recovery Banner */}
       {savedDraft && draftTemplate && (
@@ -156,67 +204,164 @@ export const WorkoutsPage: React.FC = () => {
       )}
 
       {tab === 'templates' ? (
-        <div className="grid md:grid-cols-2 gap-5">
-          {templates.map((tpl) => (
-            <Card key={tpl.id} className="hover-lift flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <Badge tone={tpl.type === 'strength' ? 'lime' : 'sky'}>{tpl.type}</Badge>
-                  <span className="text-xs text-[#9CA3AF] inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" /> ~{tpl.estimatedDurationMin} min
-                  </span>
+        <div className="space-y-6">
+          <div className="grid md:grid-cols-2 gap-5">
+            {builtInTemplates.map((tpl) => (
+              <Card key={tpl.id} className="hover-lift flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <Badge tone={tpl.type === 'strength' ? 'lime' : 'sky'}>{tpl.type}</Badge>
+                    <span className="text-xs text-[#9CA3AF] inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" /> ~{tpl.estimatedDurationMin} min
+                    </span>
+                  </div>
+                  <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                    {tpl.name}
+                  </h2>
+                  <p className="text-xs text-[#9CA3AF] mt-0.5">{tpl.subtitle}</p>
+                  <p className="text-sm text-[#D1D5DB] mt-3 leading-relaxed">
+                    {tpl.description}
+                  </p>
+
+                  <ul className="mt-4 space-y-2 border-t border-[#222731] pt-3">
+                    {tpl.exercises.map((item, idx) => {
+                      const ex = exerciseMap[item.exerciseId];
+                      return (
+                        <li
+                          key={`${item.exerciseId}-${idx}`}
+                          className="flex items-center justify-between text-xs gap-2"
+                        >
+                          <span className="text-[#E5E7EB] font-medium">
+                            {idx + 1}. {ex?.name ?? item.exerciseId}
+                          </span>
+                          <span className="text-[#9CA3AF] font-mono tabular-nums shrink-0">
+                            {item.setsMin}–{item.setsMax} × {item.targetMin}
+                            {item.targetMax !== item.targetMin ? `–${item.targetMax}` : ''}
+                            {item.trackingType.includes('seconds')
+                              ? 's'
+                              : item.trackingType === 'minutes'
+                                ? 'm'
+                                : ''}
+                            {item.trackingType.includes('per_side') ? '/side' : ''}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-                <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6]">
-                  {tpl.name}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResumingDraft(null);
+                    setActiveTemplate(tpl);
+                  }}
+                  className="pressable w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-3"
+                >
+                  <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                  Start {tpl.name.split('—')[0].trim()}
+                </button>
+              </Card>
+            ))}
+          </div>
+
+          {/* Saved AI Coach & Custom Workouts */}
+          {customWorkouts.length > 0 && (
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#A3E635]" />
+                  AI Coach &amp; Custom Workouts ({customWorkouts.length})
                 </h2>
-                <p className="text-xs text-[#9CA3AF] mt-0.5">{tpl.subtitle}</p>
-                <p className="text-sm text-[#D1D5DB] mt-3 leading-relaxed">
-                  {tpl.description}
-                </p>
-
-                <ul className="mt-4 space-y-2 border-t border-[#222731] pt-3">
-                  {tpl.exercises.map((item, idx) => {
-                    const ex = EXERCISE_MAP[item.exerciseId];
-                    return (
-                      <li
-                        key={item.exerciseId}
-                        className="flex items-center justify-between text-xs gap-2"
-                      >
-                        <span className="text-[#E5E7EB] font-medium">
-                          {idx + 1}. {ex?.name ?? item.exerciseId}
-                        </span>
-                        <span className="text-[#9CA3AF] font-mono tabular-nums shrink-0">
-                          {item.setsMin}–{item.setsMax} × {item.targetMin}
-                          {item.targetMax !== item.targetMin ? `–${item.targetMax}` : ''}
-                          {item.trackingType.includes('seconds')
-                            ? 's'
-                            : item.trackingType === 'minutes'
-                              ? 'm'
-                              : ''}
-                          {item.trackingType.includes('per_side') ? '/side' : ''}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <button
+                  type="button"
+                  onClick={() => setTab('ai')}
+                  className="text-xs font-semibold text-[#A3E635] hover:underline"
+                >
+                  Import another from ChatGPT →
+                </button>
               </div>
+              <div className="grid md:grid-cols-2 gap-5">
+                {customWorkouts.map((tpl) => (
+                  <Card key={tpl.id} className="hover-lift flex flex-col justify-between gap-4 border-sky-500/25">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <Badge tone="sky">AI Coach Custom</Badge>
+                        <span className="text-xs text-[#9CA3AF] inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" /> ~{tpl.estimatedDurationMin} min
+                        </span>
+                      </div>
+                      <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                        {tpl.name}
+                      </h3>
+                      <p className="text-xs text-[#9CA3AF] mt-0.5">{tpl.subtitle}</p>
+                      <ul className="mt-4 space-y-2 border-t border-[#222731] pt-3">
+                        {tpl.exercises.map((item, idx) => {
+                          const ex = exerciseMap[item.exerciseId];
+                          return (
+                            <li
+                              key={`${item.exerciseId}-${idx}`}
+                              className="flex items-center justify-between text-xs gap-2"
+                            >
+                              <span className="text-[#E5E7EB] font-medium">
+                                {idx + 1}. {ex?.name ?? item.exerciseId}
+                              </span>
+                              <span className="text-[#9CA3AF] font-mono tabular-nums shrink-0">
+                                {item.setsMin === item.setsMax
+                                  ? item.setsMax
+                                  : `${item.setsMin}–${item.setsMax}`}{' '}
+                                × {item.targetMin}
+                                {item.targetMax !== item.targetMin ? `–${item.targetMax}` : ''}
+                                {item.trackingType.includes('seconds')
+                                  ? 's'
+                                  : item.trackingType === 'minutes'
+                                    ? 'm'
+                                    : ''}
+                                {item.trackingType.includes('per_side') ? '/side' : ''}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setResumingDraft(null);
-                  setActiveTemplate(tpl);
-                }}
-                className="pressable w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-3"
-              >
-                <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
-                Start {tpl.name.split('—')[0].trim()}
-              </button>
-            </Card>
-          ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResumingDraft(null);
+                        setActiveTemplate(tpl);
+                      }}
+                      className="pressable w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-3"
+                    >
+                      <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+                      Start Custom Workout
+                    </button>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
+      ) : tab === 'library' ? (
+        <ExerciseLibraryTab
+          availableEquipment={profile.availableEquipment}
+          customExercises={customExercises}
+        />
       ) : (
-        <ExerciseLibraryTab availableEquipment={profile.availableEquipment} />
+        <AiCoachBridgePanel
+          profile={profile}
+          sessions={sessions}
+          setLogs={setLogs}
+          bodyMeasurements={bodyMeasurements}
+          nutritionLogs={nutritionLogs}
+          recoveryLogs={recoveryLogs}
+          customExercises={customExercises}
+          customWorkouts={customWorkouts}
+          onStartWorkout={(tpl) => {
+            setResumingDraft(null);
+            setActiveTemplate(tpl);
+          }}
+        />
       )}
     </div>
   );

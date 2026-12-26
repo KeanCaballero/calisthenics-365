@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,6 +7,7 @@ import {
   Save,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Upload,
   Volume2,
 } from 'lucide-react';
@@ -509,6 +511,13 @@ export const SettingsPage: React.FC = () => {
               className="hidden"
             />
           </label>
+
+          <Link
+            to="/workouts?tab=ai"
+            className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635]/12 hover:bg-[#A3E635]/20 border border-[#A3E635]/35 text-[#BEF264] font-semibold text-sm px-4 py-2.5"
+          >
+            <Sparkles className="w-4 h-4 text-[#A3E635]" /> AI Coach Bridge (ChatGPT)
+          </Link>
         </div>
 
         {backupMessage && (

@@ -90,12 +90,16 @@ export function getProgramDayAndWeek(
 export function getScheduledTemplateForDate(
   dateStr: string,
   profile: UserProfile,
-  overrides: ScheduleOverride[] = []
+  overrides: ScheduleOverride[] = [],
+  customWorkouts: WorkoutTemplate[] = []
 ): WorkoutTemplate {
-  const templates = getAdaptedTemplates(
-    profile.availableEquipment,
-    profile.intensityLevel ?? 'moderate'
-  );
+  const templates = [
+    ...getAdaptedTemplates(
+      profile.availableEquipment,
+      profile.intensityLevel ?? 'moderate'
+    ),
+    ...customWorkouts,
+  ];
   const byId = Object.fromEntries(templates.map((t) => [t.id, t]));
 
   const override = overrides.find((o) => o.date === dateStr);

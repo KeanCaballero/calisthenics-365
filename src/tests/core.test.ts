@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CHALLENGE_TRACKS, getAdaptedTemplates } from '../data/program';
 import { CalisthenicsDB, createDefaultProfile, initializeDatabase } from '../db/database';
 import { evaluateAchievements } from '../services/achievements';
+import {
+  generateChatGptExportPacket,
+  parseChatGptWorkoutImport,
+  SAMPLE_CHATGPT_REPLY,
+} from '../services/aiBridge';
 import { validateBackupPayload } from '../services/backup';
 import {
   calculateBmi,
@@ -332,5 +337,98 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     expect(maxA.exercises[0].exerciseId).toBe('diamond-pushups');
     expect(maxA.exercises[1].exerciseId).toBe('bulgarian-split-squats');
     expect(maxB.exercises[0].exerciseId).toBe('wall-handstand-hold');
+  });
+
+  it('generates privacy-safe ChatGPT export packets and parses forgiving ChatGPT replies', () => {
+    const profile = createDefaultProfile('2026-01-05');
+    const packet = generateChatGptExportPacket(
+      {
+        profile,
+        sessions: [],
+        setLogs: [],
+        bodyMeasurements: [
+          {
+            id: 'bm-1',
+            date: '2026-01-10',
+            weightKg: 56,
+            waistCm: null,
+            chestCm: null,
+            armCm: null,
+            thighCm: null,
+            photoDataUrl: 'data:image/png;base64,SECRET_PHOTO_DATA',
+            notes: '',
+            createdAt: '2026-01-10T00:00:00Z',
+          },
+        ],
+        nutritionLogs: [],
+        recoveryLogs: [],
+        todayStr: '2026-01-15',
+      },
+      {
+        preset: 'build_workout',
+        includeNutrition: true,
+        includeRecovery: true,
+        extraUserGoal: 'Focus on crisp push-ups and hollow core in 25 mins',
+      }
+    );
+
+    expect(packet).toContain('Calisthenics 365 — Athlete Coaching Packet');
+    expect(packet).toContain('NO pull-up bar');
+    expect(packet).toContain('Focus on crisp push-ups and hollow core in 25 mins');
+    expect(packet).toContain('Required Output Format for Calisthenics 365 Auto-Import');
+    // Privacy check: never leak photoDataUrl or raw IDs
+    expect(packet).not.toContain('SECRET_PHOTO_DATA');
+    expect(packet).not.toContain('bm-1');
+
+    // Meal plan preset should NOT require workout JSON schema
+    const mealPacket = generateChatGptExportPacket(
+      {
+        profile,
+        sessions: [],
+        setLogs: [],
+        bodyMeasurements: [],
+        nutritionLogs: [],
+        recoveryLogs: [],
+        todayStr: '2026-01-15',
+      },
+      { preset: 'meal_plan', includeNutrition: true, includeRecovery: false }
+    );
+    expect(mealPacket).toContain('affordable Filipino staples');
+    expect(mealPacket).not.toContain('Required Output Format for Calisthenics 365 Auto-Import');
+
+    // Forgiving parser: full ChatGPT reply with prose + fenced JSON
+    const parsed = parseChatGptWorkoutImport(SAMPLE_CHATGPT_REPLY, []);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.workout.name).toBe('AI Coach — Push & Core Builder');
+      expect(parsed.workout.isCustom).toBe(true);
+      expect(parsed.workout.source).toBe('chatgpt');
+      expect(parsed.items).toHaveLength(4);
+      // 3 built-in matches (standard-pushups, pike-pushups, hollow-body-hold) + 1 new custom (Scapular Push-ups)
+      expect(parsed.matchedCount).toBe(3);
+      expect(parsed.newExercises).toHaveLength(1);
+      expect(parsed.newExercises[0].name).toBe('Scapular Push-ups');
+      expect(parsed.newExercises[0].isCustom).toBe(true);
+      expect(parsed.newExercises[0].illustrationKey).toBe('pike_pushup');
+
+      // Verify custom workout can be scheduled via ScheduleOverride
+      const override: ScheduleOverride = {
+        id: 'ovr-2026-01-15',
+        date: '2026-01-15',
+        templateId: parsed.workout.id,
+        createdAt: '2026-01-15T00:00:00Z',
+      };
+      const resolved = getScheduledTemplateForDate(
+        '2026-01-15',
+        profile,
+        [override],
+        [parsed.workout]
+      );
+      expect(resolved.id).toBe(parsed.workout.id);
+    }
+
+    // Invalid input handling
+    const bad = parseChatGptWorkoutImport('Here are some tips without any JSON!', []);
+    expect(bad.ok).toBe(false);
   });
 });

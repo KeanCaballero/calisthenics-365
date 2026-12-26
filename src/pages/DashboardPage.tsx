@@ -28,6 +28,8 @@ import { PROGRAM_PHASES } from '../data/program';
 import {
   useAchievementRecords,
   useBodyMeasurements,
+  useCustomExercises,
+  useCustomWorkouts,
   useNutritionLogs,
   useProfile,
   useRecoveryLogs,
@@ -77,6 +79,16 @@ export const DashboardPage: React.FC = () => {
   const recoveryLogs = useRecoveryLogs();
   const overrides = useScheduleOverrides();
   const achievementRecords = useAchievementRecords();
+  const customExercises = useCustomExercises();
+  const customWorkouts = useCustomWorkouts();
+
+  const exerciseMap = useMemo(
+    () => ({
+      ...EXERCISE_MAP,
+      ...Object.fromEntries(customExercises.map((e) => [e.id, e])),
+    }),
+    [customExercises]
+  );
 
   const todayStr = getLocalDateString();
   const todayNutrition = useNutritionLogs(todayStr);
@@ -150,7 +162,7 @@ export const DashboardPage: React.FC = () => {
     todayStr,
     challengeMonths
   );
-  const todayTemplate = getScheduledTemplateForDate(todayStr, profile, overrides);
+  const todayTemplate = getScheduledTemplateForDate(todayStr, profile, overrides, customWorkouts);
   const weekly = getWeeklySummary(sessions, recoveryLogs, profile, overrides, todayStr);
   const consistency = calculateTrainingConsistency(
     sessions,
@@ -722,6 +734,31 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
+      {/* AI Coach Bridge Quick Shortcut */}
+      <Card className="border-[#A3E635]/25 bg-[#141916] flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1 max-w-2xl">
+          <div className="flex items-center gap-2">
+            <Badge tone="lime">
+              <Sparkles className="w-3 h-3" /> AI Coach Bridge
+            </Badge>
+            <span className="text-[11px] text-[#9CA3AF]">ChatGPT 2-Way Export &amp; Import</span>
+          </div>
+          <p className="text-sm font-semibold text-[#F3F4F6]">
+            Want ChatGPT to review your last 30 days or build a custom workout?
+          </p>
+          <p className="text-xs text-[#9CA3AF]">
+            Copy a privacy-safe coaching packet in 1 tap, then paste ChatGPT&apos;s reply back to
+            auto-add custom exercises and workouts.
+          </p>
+        </div>
+        <Link
+          to="/workouts?tab=ai"
+          className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-bold text-xs px-4 py-2.5 shrink-0"
+        >
+          Open AI Coach Bridge <ArrowRight className="w-4 h-4" />
+        </Link>
+      </Card>
+
       {/* Today's Workout Preview Modal */}
       <Modal
         open={showWorkoutPreview}
@@ -731,7 +768,7 @@ export const DashboardPage: React.FC = () => {
       >
         <div className="space-y-2.5">
           {todayTemplate.exercises.map((item, idx) => {
-            const ex = EXERCISE_MAP[item.exerciseId];
+            const ex = exerciseMap[item.exerciseId];
             if (!ex) return null;
             return (
               <div
@@ -788,7 +825,7 @@ export const DashboardPage: React.FC = () => {
       <ExerciseDetailModal
         exercise={selectedExercise}
         onClose={() => setSelectedExercise(null)}
-        onSelectVariation={(id) => setSelectedExercise(EXERCISE_MAP[id] ?? null)}
+        onSelectVariation={(id) => setSelectedExercise(exerciseMap[id] ?? null)}
       />
     </div>
   );

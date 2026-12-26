@@ -62,3 +62,11 @@ export function useScheduleOverrides() {
 export function useAchievementRecords() {
   return useLiveQuery(() => db.achievements.toArray(), []) ?? [];
 }
+
+export function useCustomExercises() {
+  return useLiveQuery(() => db.customExercises.orderBy('name').toArray(), []) ?? [];
+}
+
+export function useCustomWorkouts() {
+  return useLiveQuery(() => db.customWorkouts.orderBy('createdAt').reverse().toArray(), []) ?? [];
+}

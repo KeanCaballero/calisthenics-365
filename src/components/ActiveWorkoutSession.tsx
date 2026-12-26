@@ -132,6 +132,7 @@ interface Props {
   allSessions: WorkoutSession[];
   allSetLogs: SetLog[];
   recoveryLogs: RecoveryLog[];
+  customExercises?: Exercise[];
   onFinish: () => void;
   onCancel: () => void;
 }
@@ -143,9 +144,21 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   allSessions,
   allSetLogs,
   recoveryLogs,
+  customExercises = [],
   onFinish,
   onCancel,
 }) => {
+  const allExercises = useMemo(
+    () => [...EXERCISES, ...customExercises],
+    [customExercises]
+  );
+  const exerciseMap = useMemo(
+    () => ({
+      ...EXERCISE_MAP,
+      ...Object.fromEntries(customExercises.map((e) => [e.id, e])),
+    }),
+    [customExercises]
+  );
   const reduced = useReducedMotion();
   const { showToast } = useToast();
   const { user, syncNow } = useAuth();
@@ -271,7 +284,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   useEffect(() => {
     if (phase !== 'active' || !voiceEnabled) return;
     const item = exercises[currentIndex];
-    const ex = item ? EXERCISE_MAP[item.exerciseId] : undefined;
+    const ex = item ? exerciseMap[item.exerciseId] : undefined;
     if (!item || !ex) return;
 
     const unitWord = item.trackingType.includes('seconds')
@@ -346,7 +359,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   }, [currentIndex]);
 
   const currentItem = exercises[currentIndex];
-  const currentExercise = currentItem ? EXERCISE_MAP[currentItem.exerciseId] : undefined;
+  const currentExercise = currentItem ? exerciseMap[currentItem.exerciseId] : undefined;
   const currentSets = currentItem ? setsByEx[currentItem.exerciseId] ?? [] : [];
   const isCurrentSkipped = currentItem
     ? skipped.some((s) => s.exerciseId === currentItem.exerciseId)
@@ -372,7 +385,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       ...currentExercise.easierVariations,
       ...currentExercise.harderVariations,
     ]);
-    return EXERCISES.filter((ex) => {
+    return allExercises.filter((ex) => {
       if (ex.id === currentExercise.id) return false;
       const hasEquipment = ex.equipmentRequired.every((eq) =>
         profile.availableEquipment.includes(eq)
@@ -722,7 +735,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             <p className="text-xs font-semibold text-[#9CA3AF] mb-1.5">Skipped Exercises</p>
             {skipped.map((s) => (
               <p key={s.exerciseId} className="text-xs text-[#D1D5DB]">
-                • {EXERCISE_MAP[s.exerciseId]?.name ?? s.exerciseId}: {s.reason}
+                • {exerciseMap[s.exerciseId]?.name ?? s.exerciseId}: {s.reason}
               </p>
             ))}
           </div>
@@ -867,7 +880,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {exercises.map((item, idx) => {
-            const ex = EXERCISE_MAP[item.exerciseId];
+            const ex = exerciseMap[item.exerciseId];
             const sets = setsByEx[item.exerciseId] ?? [];
             const allDone = sets.length > 0 && sets.every((s) => s.completed);
             const isSkip = skipped.some((s) => s.exerciseId === item.exerciseId);
@@ -1404,7 +1417,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       <ExerciseDetailModal
         exercise={detailExercise}
         onClose={() => setDetailExercise(null)}
-        onSelectVariation={(id) => setDetailExercise(EXERCISE_MAP[id] ?? null)}
+        onSelectVariation={(id) => setDetailExercise(exerciseMap[id] ?? null)}
       />
 
       <Modal

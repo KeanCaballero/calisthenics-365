@@ -2,16 +2,18 @@ import Dexie, { type Table } from 'dexie';
 import type {
   AchievementRecord,
   BodyMeasurement,
+  Exercise,
   NutritionLog,
   RecoveryLog,
   ScheduleOverride,
   SetLog,
   UserProfile,
   WorkoutSession,
+  WorkoutTemplate,
 } from '../types';
 import { getLocalDateString } from '../utils/dates';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export class CalisthenicsDB extends Dexie {
   profile!: Table<UserProfile, string>;
@@ -22,10 +24,12 @@ export class CalisthenicsDB extends Dexie {
   recoveryLogs!: Table<RecoveryLog, string>;
   scheduleOverrides!: Table<ScheduleOverride, string>;
   achievements!: Table<AchievementRecord, string>;
+  customExercises!: Table<Exercise, string>;
+  customWorkouts!: Table<WorkoutTemplate, string>;
 
   constructor(name = 'Calisthenics365DB') {
     super(name);
-    this.version(CURRENT_SCHEMA_VERSION).stores({
+    this.version(1).stores({
       profile: 'id',
       workoutSessions: 'id, templateId, date, status, type, [date+status]',
       setLogs: 'id, sessionId, exerciseId, [sessionId+exerciseId], createdAt',
@@ -34,6 +38,18 @@ export class CalisthenicsDB extends Dexie {
       recoveryLogs: 'id, date, status, createdAt',
       scheduleOverrides: 'id, date, templateId',
       achievements: 'id, unlockedAt',
+    });
+    this.version(2).stores({
+      profile: 'id',
+      workoutSessions: 'id, templateId, date, status, type, [date+status]',
+      setLogs: 'id, sessionId, exerciseId, [sessionId+exerciseId], createdAt',
+      bodyMeasurements: 'id, date, createdAt',
+      nutritionLogs: 'id, date, meal, [date+meal], createdAt',
+      recoveryLogs: 'id, date, status, createdAt',
+      scheduleOverrides: 'id, date, templateId',
+      achievements: 'id, unlockedAt',
+      customExercises: 'id, category, name, createdAt',
+      customWorkouts: 'id, type, createdAt',
     });
   }
 }
@@ -126,6 +142,8 @@ export async function resetLocalDatabaseForNewUser(
       db.recoveryLogs,
       db.scheduleOverrides,
       db.achievements,
+      db.customExercises,
+      db.customWorkouts,
     ],
     async () => {
       await Promise.all([
@@ -137,6 +155,8 @@ export async function resetLocalDatabaseForNewUser(
         db.recoveryLogs.clear(),
         db.scheduleOverrides.clear(),
         db.achievements.clear(),
+        db.customExercises.clear(),
+        db.customWorkouts.clear(),
       ]);
       await db.profile.put(nextProfile);
     }

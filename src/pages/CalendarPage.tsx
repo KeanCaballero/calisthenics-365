@@ -11,6 +11,7 @@ import {
 import { getAdaptedTemplates } from '../data/program';
 import { db } from '../db/database';
 import {
+  useCustomWorkouts,
   useProfile,
   useScheduleOverrides,
   useWorkoutSessions,
@@ -32,6 +33,7 @@ export const CalendarPage: React.FC = () => {
   const profile = useProfile();
   const sessions = useWorkoutSessions();
   const overrides = useScheduleOverrides();
+  const customWorkouts = useCustomWorkouts();
 
   const todayStr = getLocalDateString();
   const todayDate = new Date();
@@ -57,11 +59,19 @@ export const CalendarPage: React.FC = () => {
 
   if (!profile) return <PageSkeleton />;
 
-  const templates = getAdaptedTemplates(
-    profile.availableEquipment,
-    profile.intensityLevel ?? 'moderate'
+  const templates = [
+    ...getAdaptedTemplates(
+      profile.availableEquipment,
+      profile.intensityLevel ?? 'moderate'
+    ),
+    ...customWorkouts,
+  ];
+  const selectedTemplate = getScheduledTemplateForDate(
+    selectedDate,
+    profile,
+    overrides,
+    customWorkouts
   );
-  const selectedTemplate = getScheduledTemplateForDate(selectedDate, profile, overrides);
   const selectedCompleted = completedByDate.get(selectedDate) ?? [];
   const selectedOverride = overrides.find((o) => o.date === selectedDate);
 
@@ -178,7 +188,7 @@ export const CalendarPage: React.FC = () => {
 
           <div className="grid grid-cols-7 gap-1.5">
             {cells.map(({ date, inMonth }) => {
-              const tpl = getScheduledTemplateForDate(date, profile, overrides);
+              const tpl = getScheduledTemplateForDate(date, profile, overrides, customWorkouts);
               const done = (completedByDate.get(date)?.length ?? 0) > 0;
               const isToday = date === todayStr;
               const isSelected = date === selectedDate;
@@ -187,15 +197,17 @@ export const CalendarPage: React.FC = () => {
                 isPast && !done && (tpl.type === 'strength' || tpl.type === 'cardio');
 
               const shortTag =
-                tpl.id === 'workout-a'
-                  ? 'A'
-                  : tpl.id === 'workout-b'
-                    ? 'B'
-                    : tpl.type === 'cardio'
-                      ? 'Walk'
-                      : tpl.type === 'recovery'
-                        ? 'Rec'
-                        : 'Rest';
+                tpl.isCustom
+                  ? 'AI'
+                  : tpl.id === 'workout-a'
+                    ? 'A'
+                    : tpl.id === 'workout-b'
+                      ? 'B'
+                      : tpl.type === 'cardio'
+                        ? 'Walk'
+                        : tpl.type === 'recovery'
+                          ? 'Rec'
+                          : 'Rest';
 
               return (
                 <button

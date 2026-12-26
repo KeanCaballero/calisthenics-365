@@ -24,18 +24,34 @@ const CATEGORIES: ('All' | ExerciseCategory)[] = [
 
 interface Props {
   availableEquipment: EquipmentItem[];
+  customExercises?: Exercise[];
 }
 
-export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
+export const ExerciseLibraryTab: React.FC<Props> = ({
+  availableEquipment,
+  customExercises = [],
+}) => {
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 180);
   const [category, setCategory] = useState<'All' | ExerciseCategory>('All');
   const [showEquipmentDependent, setShowEquipmentDependent] = useState(false);
   const [selected, setSelected] = useState<Exercise | null>(null);
 
+  const allExercises = useMemo(
+    () => [...EXERCISES, ...customExercises],
+    [customExercises]
+  );
+  const mergedMap = useMemo(
+    () => ({
+      ...EXERCISE_MAP,
+      ...Object.fromEntries(customExercises.map((e) => [e.id, e])),
+    }),
+    [customExercises]
+  );
+
   const filtered = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
-    return EXERCISES.filter((ex) => {
+    return allExercises.filter((ex) => {
       const hasEquipment = ex.equipmentRequired.every((eq) =>
         availableEquipment.includes(eq)
       );
@@ -48,7 +64,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
         ex.primaryMuscles.some((m) => m.toLowerCase().includes(q))
       );
     });
-  }, [debouncedQuery, category, showEquipmentDependent, availableEquipment]);
+  }, [allExercises, debouncedQuery, category, showEquipmentDependent, availableEquipment]);
 
   return (
     <div className="space-y-4">
@@ -106,6 +122,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="lime">{ex.category}</Badge>
                   <Badge tone="neutral">{ex.difficulty}</Badge>
+                  {ex.isCustom && <Badge tone="sky">AI Custom</Badge>}
                   {missingEq.length > 0 && (
                     <Badge tone="amber">
                       <Lock className="w-3 h-3" />
@@ -142,7 +159,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({ availableEquipment }) => {
       <ExerciseDetailModal
         exercise={selected}
         onClose={() => setSelected(null)}
-        onSelectVariation={(id) => setSelected(EXERCISE_MAP[id] ?? null)}
+        onSelectVariation={(id) => setSelected(mergedMap[id] ?? null)}
       />
     </div>
   );
