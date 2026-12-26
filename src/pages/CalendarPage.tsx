@@ -236,14 +236,14 @@ export const CalendarPage: React.FC = () => {
                   <span
                     className={`text-[10px] font-medium px-1.5 py-0.5 rounded w-fit ${
                       done
-                        ? 'bg-[#A3E635]/20 text-[#BEF264]'
+                        ? 'bg-[#213600] text-[#D4FF94]'
                         : isMissed
                           ? 'bg-rose-500/15 text-rose-300'
                           : tpl.type === 'strength'
-                            ? 'bg-[#1F242D] text-[#E5E7EB]'
+                            ? 'bg-[#16191E] text-white'
                             : tpl.type === 'cardio'
-                              ? 'bg-sky-500/15 text-sky-300'
-                              : 'bg-[#171A21] text-[#9CA3AF]'
+                              ? 'bg-[#1C2115] text-[#C4F970]'
+                              : 'bg-[#121418] text-[#A5A5AA]'
                     }`}
                   >
                     {shortTag}
@@ -253,15 +253,15 @@ export const CalendarPage: React.FC = () => {
             })}
           </div>
 
-          <div className="flex flex-wrap gap-3 pt-2 border-t border-[#222731] text-[11px] text-[#9CA3AF]">
+          <div className="flex flex-wrap gap-3 pt-2 border-t border-[#262930] text-[11px] text-[#A5A5AA]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#A3E635]" /> Completed
+              <span className="w-2.5 h-2.5 rounded-full bg-[#9FE823]" /> Completed
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#373E4D]" /> Planned Strength (A/B)
+              <span className="w-2.5 h-2.5 rounded-full bg-[#4A4E57]" /> Planned Strength (A/B)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Cardio
+              <span className="w-2.5 h-2.5 rounded-full bg-[#C4F970]" /> Cardio
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-400" /> Missed
@@ -309,7 +309,7 @@ export const CalendarPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/workouts?start=${selectedTemplate.id}`)}
-              className="pressable w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-2.5"
+              className="pressable btn-electric-lime w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-full text-sm py-2.5"
             >
               <Play className="w-4 h-4 fill-current translate-x-[0.5px]" /> Start This Session
             </button>

@@ -70,22 +70,22 @@ export const ExerciseLibraryTab: React.FC<Props> = ({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search exercises or muscles..."
-            className="w-full min-h-[44px] rounded-xl bg-[#15181D] border border-[#262B35] pl-10 pr-4 py-2.5 text-sm text-[#F3F4F6] placeholder:text-[#6B7280]"
+            className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#71717A]"
           />
         </div>
 
-        <label className="inline-flex items-center gap-2.5 text-xs text-[#9CA3AF] cursor-pointer select-none min-h-[44px]">
+        <label className="inline-flex items-center gap-2.5 text-xs text-[#A5A5AA] cursor-pointer select-none min-h-[44px]">
           <input
             type="checkbox"
             checked={showEquipmentDependent}
             onChange={(e) => setShowEquipmentDependent(e.target.checked)}
-            className="accent-[#A3E635] w-4 h-4 rounded"
+            className="accent-[#9FE823] w-4 h-4 rounded"
           />
           Show equipment-dependent exercises (e.g. Pull-ups)
         </label>
@@ -98,10 +98,10 @@ export const ExerciseLibraryTab: React.FC<Props> = ({
             key={cat}
             type="button"
             onClick={() => setCategory(cat)}
-            className={`pressable shrink-0 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium border ${
+            className={`pressable shrink-0 min-h-[38px] px-4 py-1.5 rounded-full text-xs font-medium border ${
               category === cat
-                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] font-semibold'
-                : 'bg-[#15181D] border-[#262B35] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] font-bold'
+                : 'bg-[#121418] border-[#262930] text-[#A5A5AA] hover:text-white'
             }`}
           >
             {cat}
@@ -118,7 +118,11 @@ export const ExerciseLibraryTab: React.FC<Props> = ({
           return (
             <Card key={ex.id} className="hover-lift flex flex-col justify-between gap-3 p-4">
               <div className="space-y-3">
-                <ExerciseIllustration kind={ex.illustrationKey} className="w-full h-32" />
+                <ExerciseIllustration
+                  kind={ex.illustrationKey}
+                  exerciseName={ex.name}
+                  className="w-full h-36"
+                />
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone="lime">{ex.category}</Badge>
                   <Badge tone="neutral">{ex.difficulty}</Badge>
@@ -131,8 +135,10 @@ export const ExerciseLibraryTab: React.FC<Props> = ({
                   )}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#F3F4F6]">{ex.name}</h3>
-                  <p className="text-xs text-[#9CA3AF] mt-0.5">
+                  <h3 className="text-base font-display font-bold tracking-tight text-white">
+                    {ex.name}
+                  </h3>
+                  <p className="text-xs text-[#A5A5AA] mt-0.5">
                     {ex.primaryMuscles.join(' · ')}
                   </p>
                 </div>
@@ -141,7 +147,7 @@ export const ExerciseLibraryTab: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setSelected(ex)}
-                className="pressable w-full min-h-[42px] rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6] py-2.5"
+                className="pressable w-full min-h-[42px] rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white py-2.5"
               >
                 View Technique &amp; Variations
               </button>

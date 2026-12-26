@@ -315,3 +315,64 @@ export function calculateReadinessScore(input: {
     },
   };
 }
+
+export interface AthleteXpSummary {
+  totalXp: number;
+  level: number;
+  rankTitle: string;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  levelPercent: number;
+  workoutXp: number;
+  recoveryXp: number;
+  milestoneXp: number;
+}
+
+const RANK_TITLES = [
+  'Day One Starter',
+  'Foundation Builder',
+  'Bodyweight Apprentice',
+  'Strength Architect',
+  'Calisthenics Athlete',
+  'Gravity Specialist',
+  '365 Vanguard',
+  'Bodyweight Master',
+] as const;
+
+/**
+ * Deterministic Athlete XP derived strictly from real logged IndexedDB records:
+ * - +50 XP per completed workout session
+ * - +15 XP per daily recovery check-in
+ * - +100 XP per unlocked achievement milestone
+ * Fresh profiles honestly start at 0 XP (Level 1).
+ */
+export function calculateAthleteXp(input: {
+  completedWorkoutsCount: number;
+  recoveryLogsCount: number;
+  unlockedAchievementsCount: number;
+}): AthleteXpSummary {
+  const workoutXp = Math.max(0, input.completedWorkoutsCount) * 50;
+  const recoveryXp = Math.max(0, input.recoveryLogsCount) * 15;
+  const milestoneXp = Math.max(0, input.unlockedAchievementsCount) * 100;
+  const totalXp = workoutXp + recoveryXp + milestoneXp;
+
+  const xpPerLevel = 250;
+  const level = Math.floor(totalXp / xpPerLevel) + 1;
+  const currentLevelXp = totalXp % xpPerLevel;
+  const nextLevelXp = xpPerLevel;
+  const levelPercent = Math.min(100, Math.round((currentLevelXp / nextLevelXp) * 100));
+  const rankTitle =
+    RANK_TITLES[Math.min(RANK_TITLES.length - 1, Math.floor((level - 1) / 2))];
+
+  return {
+    totalXp,
+    level,
+    rankTitle,
+    currentLevelXp,
+    nextLevelXp,
+    levelPercent,
+    workoutXp,
+    recoveryXp,
+    milestoneXp,
+  };
+}

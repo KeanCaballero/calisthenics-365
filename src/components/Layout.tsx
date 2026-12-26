@@ -13,8 +13,10 @@ import {
   LogOut,
   Menu,
   Play,
+  RotateCcw,
   Search,
   Settings,
+  Sparkles,
   TrendingUp,
   Utensils,
   WifiOff,
@@ -22,9 +24,17 @@ import {
 } from 'lucide-react';
 import { EXERCISES } from '../data/exercises';
 import { useAuth } from '../context/AuthContext';
-import { useProfile, useScheduleOverrides } from '../hooks/useAppData';
+import {
+  useAchievementRecords,
+  useProfile,
+  useRecoveryLogs,
+  useScheduleOverrides,
+  useSetLogs,
+  useWorkoutSessions,
+} from '../hooks/useAppData';
 import { motionTokens, springs } from '../lib/motionTokens';
-import { getScheduledTemplateForDate } from '../services/metrics';
+import { evaluateAchievements } from '../services/achievements';
+import { calculateAthleteXp, getScheduledTemplateForDate } from '../services/metrics';
 import { getLocalDateString } from '../utils/dates';
 import { BlurIconSwap } from './MicroInteractions';
 
@@ -67,9 +77,27 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate();
   const location = useLocation();
   const reduced = useReducedMotion();
-  const { user, signOut } = useAuth();
+  const { user, signOut, guestMode, demoDataActive, resetDemoData } = useAuth();
+  const [resettingDemo, setResettingDemo] = useState(false);
   const profile = useProfile();
   const overrides = useScheduleOverrides();
+  const sessions = useWorkoutSessions();
+  const setLogs = useSetLogs();
+  const recoveryLogs = useRecoveryLogs();
+  const achievementRecords = useAchievementRecords();
+
+  const athleteXp = useMemo(() => {
+    const completedWorkoutsCount = sessions.filter((s) => s.status === 'completed').length;
+    const unlockedAchievementsCount = profile
+      ? evaluateAchievements(profile, sessions, setLogs, achievementRecords).filter((a) => a.unlocked)
+          .length
+      : achievementRecords.length;
+    return calculateAthleteXp({
+      completedWorkoutsCount,
+      recoveryLogsCount: recoveryLogs.length,
+      unlockedAchievementsCount,
+    });
+  }, [profile, sessions, setLogs, recoveryLogs, achievementRecords]);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -244,23 +272,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div
-      className="min-h-screen flex bg-[#0E1013] text-[#F3F4F6]"
+      className="min-h-screen flex bg-[#090A0C] text-white"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#12151A] border-r border-[#212630]">
-        <div className="px-5 pt-6 pb-5 border-b border-[#212630]">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-[#0B0D10] border-r border-[#262930]">
+        <div className="px-5 pt-6 pb-5 border-b border-[#262930]">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#1A1E25] border border-[#2B3240] flex items-center justify-center shadow-inner">
-              <Activity className="w-5 h-5 text-[#A3E635]" />
+            <div className="w-10 h-10 rounded-full bg-[#121418] border border-[#9FE823]/40 flex items-center justify-center shadow-[0_0_20px_-6px_rgba(159,232,35,0.45)]">
+              <Activity className="w-5 h-5 text-[#9FE823]" />
             </div>
             <div>
-              <span className="font-display font-bold text-xl uppercase tracking-wider block leading-none">
-                Calisthenics 365
+              <span className="font-display font-extrabold text-lg tracking-tight text-white block leading-none">
+                Calisthenics <span className="text-[#9FE823]">365</span>
               </span>
-              <span className="text-[11px] text-[#9CA3AF] block mt-1">
-                Your Body. Your Journey.
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#A5A5AA] block mt-1">
+                Personal Bodyweight
               </span>
             </div>
           </div>
@@ -268,7 +296,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <button
             type="button"
             onClick={handleQuickStart}
-            className="pressable mt-4 w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-2.5 px-3 shadow-[0_6px_20px_-8px_rgba(163,230,53,0.55)]"
+            className="pressable btn-electric-lime mt-4 w-full min-h-[44px] flex items-center justify-center gap-2 rounded-full text-sm py-2.5 px-4"
           >
             <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
             Start Today&apos;s Workout
@@ -286,8 +314,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 className={({ isActive }) =>
                   `pressable relative flex items-center gap-3 px-3.5 min-h-[42px] rounded-xl text-sm font-medium ${
                     isActive
-                      ? 'text-[#BEF264]'
-                      : 'text-[#9CA3AF] hover:text-[#F3F4F6] hover:bg-[#191D24]'
+                      ? 'text-[#D4FF94]'
+                      : 'text-[#A5A5AA] hover:text-white hover:bg-[#16191E]'
                   }`
                 }
               >
@@ -297,7 +325,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       <motion.span
                         layoutId="desktop-nav-pill"
                         transition={springs.snappy}
-                        className="absolute inset-0 rounded-xl bg-[#A3E635]/12 border border-[#A3E635]/25"
+                        className="absolute inset-0 rounded-xl bg-[#213600]/65 border border-[#9FE823]/35"
                       />
                     )}
                     <Icon className="w-4 h-4 shrink-0 relative z-10" />
@@ -309,7 +337,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#212630] space-y-2.5">
+        <div className="p-4 border-t border-[#262930] space-y-2.5">
           {!isOnline && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 flex items-center gap-2 text-xs text-amber-300">
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
@@ -317,14 +345,34 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           )}
           {profile && (
-            <div className="surface-inset rounded-xl px-3.5 py-2.5 space-y-2">
-              <div>
-                <p className="text-xs font-semibold text-[#F3F4F6] truncate">{profile.name}</p>
-                <p className="text-[11px] text-[#9CA3AF] mt-0.5 truncate">
-                  {user ? user.email : `${profile.experience} · Offline Guest`}
-                </p>
+            <div className="surface-inset rounded-xl px-3.5 py-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{profile.name}</p>
+                  <p className="text-[11px] text-[#A5A5AA] mt-0.5 truncate">
+                    {user ? user.email : `${profile.experience} · Offline Guest`}
+                  </p>
+                </div>
+                <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#213600]/80 border border-[#9FE823]/35 px-2 py-0.5 text-[10px] font-mono font-bold text-[#9FE823] tabular-nums">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  Lv.{athleteXp.level}
+                </span>
               </div>
-              <div className="flex items-center gap-1.5 pt-1 border-t border-[#212630]">
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-[#A5A5AA] truncate">{athleteXp.rankTitle}</span>
+                  <span className="text-[#D4FF94] tabular-nums">{athleteXp.totalXp} XP</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#1E2229] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#9FE823] transition-all duration-300"
+                    style={{ width: `${Math.max(4, athleteXp.levelPercent)}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-1.5 border-t border-[#262930]">
                 {user ? (
                   <button
                     type="button"
@@ -332,7 +380,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       await signOut();
                       navigate('/welcome');
                     }}
-                    className="pressable w-full py-1.5 rounded-lg bg-[#1A1E26] hover:bg-[#232936] text-[11px] font-semibold text-[#9CA3AF] hover:text-[#F3F4F6] inline-flex items-center justify-center gap-1.5"
+                    className="pressable w-full py-1.5 rounded-lg bg-[#16191E] hover:bg-[#1E2229] text-[11px] font-semibold text-[#A5A5AA] hover:text-white inline-flex items-center justify-center gap-1.5"
                   >
                     <LogOut className="w-3.5 h-3.5" /> Sign Out
                   </button>
@@ -340,7 +388,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <button
                     type="button"
                     onClick={() => navigate('/auth')}
-                    className="pressable w-full py-1.5 rounded-lg bg-[#A3E635]/14 hover:bg-[#A3E635]/22 text-[11px] font-semibold text-[#BEF264] inline-flex items-center justify-center gap-1.5"
+                    className="pressable w-full py-1.5 rounded-lg bg-[#213600]/80 hover:bg-[#213600] border border-[#9FE823]/30 text-[11px] font-semibold text-[#D4FF94] inline-flex items-center justify-center gap-1.5"
                   >
                     <LogIn className="w-3.5 h-3.5" /> Sign In / Sync
                   </button>
@@ -354,13 +402,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Main Column */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Mobile Collapsing Header (#5 Collapsing Title + #9 Slide-Over Side Menu Trigger) */}
-        <header className="lg:hidden sticky top-0 z-30 bg-[#0E1013]/92 backdrop-blur-md border-b border-[#212630] px-4 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="lg:hidden sticky top-0 z-30 bg-[#090A0C]/92 backdrop-blur-xl border-b border-[#262930] px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setSideMenuOpen(true)}
               aria-label="Open side navigation menu"
-              className="pressable w-9 h-9 rounded-xl bg-[#161A21] border border-[#262C38] flex items-center justify-center text-[#E5E7EB]"
+              className="pressable w-10 h-10 shrink-0 rounded-xl bg-[#121418] border border-[#262930] flex items-center justify-center text-white"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -372,7 +420,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   animate={{ opacity: 1, y: 0 }}
                   exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
                   transition={{ duration: motionTokens.duration.fast }}
-                  className="font-display font-bold text-lg uppercase tracking-wider leading-none block truncate"
+                  className="font-display font-extrabold text-base tracking-tight text-white leading-none block truncate"
                 >
                   {showCollapsedTitle ? currentTitle : 'Calisthenics 365'}
                 </motion.span>
@@ -389,10 +437,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <NavLink
               to="/program"
               className={({ isActive }) =>
-                `pressable px-2.5 py-2 rounded-xl text-xs font-medium ${
+                `pressable px-2.5 py-2 rounded-full text-xs font-medium ${
                   isActive
-                    ? 'bg-[#A3E635]/15 text-[#BEF264] border border-[#A3E635]/30'
-                    : 'text-[#9CA3AF] bg-[#15181D] border border-[#242934]'
+                    ? 'bg-[#213600]/80 text-[#D4FF94] border border-[#9FE823]/40'
+                    : 'text-[#A5A5AA] bg-[#121418] border border-[#262930]'
                 }`
               }
             >
@@ -401,10 +449,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <NavLink
               to="/recovery"
               className={({ isActive }) =>
-                `pressable px-2.5 py-2 rounded-xl text-xs font-medium ${
+                `pressable px-2.5 py-2 rounded-full text-xs font-medium ${
                   isActive
-                    ? 'bg-[#A3E635]/15 text-[#BEF264] border border-[#A3E635]/30'
-                    : 'text-[#9CA3AF] bg-[#15181D] border border-[#242934]'
+                    ? 'bg-[#213600]/80 text-[#D4FF94] border border-[#9FE823]/40'
+                    : 'text-[#A5A5AA] bg-[#121418] border border-[#262930]'
                 }`
               }
             >
@@ -424,9 +472,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               transition={springs.snappy}
               className="mx-4 sm:mx-6 lg:mx-8 mt-4 max-w-6xl lg:self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)]"
             >
-              <div className="rounded-2xl bg-[#161B17] border border-[#A3E635]/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-2xl bg-[#121710] border border-[#9FE823]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Download className="w-4 h-4 text-[#A3E635] shrink-0" />
+                  <Download className="w-4 h-4 text-[#9FE823] shrink-0" />
                   <p className="text-xs text-[#E5E7EB]">
                     <strong>Install Calisthenics 365</strong> for full-screen offline workouts on your device.
                   </p>
@@ -435,7 +483,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <button
                     type="button"
                     onClick={handleInstallPwa}
-                    className="pressable px-3.5 py-1.5 rounded-lg bg-[#A3E635] text-[#0E1013] font-semibold text-xs"
+                    className="pressable btn-electric-lime px-3.5 py-1.5 rounded-full text-xs"
                   >
                     Install App
                   </button>
@@ -443,7 +491,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     type="button"
                     onClick={handleDismissInstall}
                     aria-label="Dismiss install prompt"
-                    className="pressable p-1.5 rounded-lg text-[#9CA3AF] hover:text-[#F3F4F6]"
+                    className="pressable p-1.5 rounded-lg text-[#A5A5AA] hover:text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -452,6 +500,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Subtle Offline Preview Data Pill with 1-Tap Reset to Fresh Start */}
+        {!user && guestMode && demoDataActive && (
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 max-w-6xl lg:self-center w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)]">
+            <div className="rounded-2xl bg-[#11150F] border border-[#9FE823]/25 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[#9FE823] shrink-0" />
+                <p className="text-xs text-[#D1D5DB]">
+                  <strong className="text-[#D4FF94]">Interactive Offline Preview</strong> · 4 weeks of
+                  sample workouts, PR curves, protein &amp; recovery logs loaded.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={resettingDemo}
+                onClick={async () => {
+                  setResettingDemo(true);
+                  try {
+                    await resetDemoData();
+                  } finally {
+                    setResettingDemo(false);
+                  }
+                }}
+                className="pressable shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50"
+              >
+                <RotateCcw className="w-3 h-3 text-[#9FE823]" />
+                {resettingDemo ? 'Resetting...' : 'Reset to Fresh Start (0 XP)'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Page Container */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-10">
@@ -498,21 +577,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={springs.gentle}
-              className="relative z-10 w-72 max-w-[82vw] h-full bg-[#12151A] border-r border-[#262C38] p-5 flex flex-col justify-between shadow-2xl"
+              className="relative z-10 w-72 max-w-[82vw] h-full bg-[#0B0D10] border-r border-[#262930] p-5 flex flex-col justify-between shadow-2xl"
             >
               <div>
                 <div className="flex items-center justify-between mb-5">
                   <div className="flex items-center gap-2">
-                    <Activity className="w-5 h-5 text-[#A3E635]" />
-                    <span className="font-display font-bold text-xl uppercase tracking-wider">
-                      Calisthenics 365
+                    <Activity className="w-5 h-5 text-[#9FE823]" />
+                    <span className="font-display font-extrabold text-lg tracking-tight text-white">
+                      Calisthenics <span className="text-[#9FE823]">365</span>
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSideMenuOpen(false)}
                     aria-label="Close side menu"
-                    className="pressable w-9 h-9 rounded-xl bg-[#1B1F27] flex items-center justify-center text-[#9CA3AF]"
+                    className="pressable w-10 h-10 rounded-xl bg-[#16191E] flex items-center justify-center text-[#A5A5AA]"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -529,8 +608,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         className={({ isActive }) =>
                           `pressable flex items-center gap-3 px-3.5 min-h-[44px] rounded-xl text-sm font-medium ${
                             isActive
-                              ? 'bg-[#A3E635]/15 text-[#BEF264] border border-[#A3E635]/30'
-                              : 'text-[#D1D5DB] hover:bg-[#1B1F27]'
+                              ? 'bg-[#213600]/75 text-[#D4FF94] border border-[#9FE823]/35'
+                              : 'text-[#D1D5DB] hover:bg-[#16191E]'
                           }`
                         }
                       >
@@ -544,11 +623,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
               {profile && (
                 <div className="surface-inset rounded-xl p-3.5 space-y-2.5">
-                  <div>
-                    <p className="text-xs font-semibold text-[#F3F4F6]">{profile.name}</p>
-                    <p className="text-[11px] text-[#9CA3AF] mt-0.5 truncate">
-                      {user ? user.email : `${profile.weightKg} kg · Local Guest`}
-                    </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">{profile.name}</p>
+                      <p className="text-[11px] text-[#A5A5AA] mt-0.5 truncate">
+                        {user ? user.email : `${profile.weightKg} kg · Local Guest`}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[#213600]/80 border border-[#9FE823]/35 px-2 py-0.5 text-[10px] font-mono font-bold text-[#9FE823] tabular-nums">
+                      Lv.{athleteXp.level} · {athleteXp.totalXp} XP
+                    </span>
                   </div>
                   {user ? (
                     <button
@@ -557,7 +641,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         await signOut();
                         navigate('/welcome');
                       }}
-                      className="pressable w-full min-h-[38px] rounded-xl bg-[#1A1E26] text-xs font-semibold text-[#D1D5DB] inline-flex items-center justify-center gap-1.5"
+                      className="pressable w-full min-h-[40px] rounded-full bg-[#16191E] text-xs font-semibold text-[#D1D5DB] inline-flex items-center justify-center gap-1.5"
                     >
                       <LogOut className="w-3.5 h-3.5" /> Sign Out
                     </button>
@@ -565,9 +649,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     <button
                       type="button"
                       onClick={() => navigate('/auth')}
-                      className="pressable w-full min-h-[38px] rounded-xl bg-[#A3E635] text-[#0E1013] text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      className="pressable btn-electric-lime w-full min-h-[40px] rounded-full text-xs inline-flex items-center justify-center gap-1.5"
                     >
-                      <LogIn className="w-3.5 h-3.5" /> Sign In / Friend Account
+                      <LogIn className="w-3.5 h-3.5" /> Sign In / Sync Account
                     </button>
                   )}
                 </div>
@@ -583,7 +667,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <motion.div
             layout
             transition={springs.snappy}
-            className="rounded-3xl bg-[#141820]/94 backdrop-blur-xl border border-[#2C3342] shadow-[0_14px_38px_-10px_rgba(0,0,0,0.85)] overflow-hidden"
+            className="rounded-3xl bg-[#121418]/94 backdrop-blur-xl border border-[#262930] shadow-[0_14px_38px_-10px_rgba(0,0,0,0.9)] overflow-hidden"
           >
             {/* Expanded Bar Modes: Thumb Search (#2/#8) or Long-Press Quick Shortcuts (#7) */}
             <AnimatePresence mode="wait">
@@ -594,23 +678,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   transition={{ duration: motionTokens.duration.fast }}
-                  className="p-3 space-y-2 border-b border-[#232936]"
+                  className="p-3 space-y-2 border-b border-[#262930]"
                 >
                   <div className="flex items-center gap-2">
-                    <Search className="w-4 h-4 text-[#A3E635] shrink-0" />
+                    <Search className="w-4 h-4 text-[#9FE823] shrink-0" />
                     <input
                       autoFocus
                       type="search"
                       value={thumbQuery}
                       onChange={(e) => setThumbQuery(e.target.value)}
                       placeholder="Jump to workout, page, or exercise..."
-                      className="flex-1 bg-transparent text-sm text-[#F3F4F6] placeholder:text-[#6B7280] focus:outline-none"
+                      className="flex-1 bg-transparent text-sm text-white placeholder:text-[#71717A] focus:outline-none"
                     />
                     {thumbQuery && (
                       <button
                         type="button"
                         onClick={() => setThumbQuery('')}
-                        className="pressable text-[11px] text-[#9CA3AF] px-1.5"
+                        className="pressable text-[11px] text-[#A5A5AA] px-1.5"
                       >
                         Clear
                       </button>
@@ -622,10 +706,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         key={res.label}
                         type="button"
                         onClick={() => navigate(res.to)}
-                        className="pressable w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#101319] hover:bg-[#1B202A] text-left text-xs"
+                        className="pressable w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#060709] hover:bg-[#1E2229] text-left text-xs"
                       >
                         <span className="text-[#E5E7EB] font-medium truncate">{res.label}</span>
-                        <span className="text-[10px] font-mono text-[#A3E635] ml-2 shrink-0">
+                        <span className="text-[10px] font-mono text-[#9FE823] ml-2 shrink-0">
                           {res.tag}
                         </span>
                       </button>
@@ -641,37 +725,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   transition={{ duration: motionTokens.duration.fast }}
-                  className="p-3 border-b border-[#232936]"
+                  className="p-3 border-b border-[#262930]"
                 >
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#A3E635] mb-2">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#9FE823] mb-2">
                     Quick Launch Shortcuts
                   </p>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => navigate('/workouts?start=workout-a')}
-                      className="pressable py-2 px-3 rounded-xl bg-[#A3E635] text-[#0E1013] text-xs font-semibold text-left"
+                      className="pressable py-2 px-3 rounded-xl bg-[#9FE823] text-[#090A0C] text-xs font-bold text-left"
                     >
                       ▶ Workout A
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/workouts?start=workout-b')}
-                      className="pressable py-2 px-3 rounded-xl bg-[#1F242E] text-[#F3F4F6] text-xs font-semibold text-left"
+                      className="pressable py-2 px-3 rounded-xl bg-[#1E2229] text-white text-xs font-semibold text-left"
                     >
                       ▶ Workout B
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/recovery')}
-                      className="pressable py-2 px-3 rounded-xl bg-[#101319] text-[#D1D5DB] text-xs font-medium text-left"
+                      className="pressable py-2 px-3 rounded-xl bg-[#060709] text-[#D1D5DB] text-xs font-medium text-left"
                     >
                       Recovery Check-In
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/calendar')}
-                      className="pressable py-2 px-3 rounded-xl bg-[#101319] text-[#D1D5DB] text-xs font-medium text-left"
+                      className="pressable py-2 px-3 rounded-xl bg-[#060709] text-[#D1D5DB] text-xs font-medium text-left"
                     >
                       Calendar Plan
                     </button>
@@ -700,8 +784,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     onPointerLeave={isTrain ? cancelLongPress : undefined}
                     className={({ isActive }) =>
                       `pressable relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-colors ${
-                        pillCompact && barMode === 'nav' ? 'min-h-[40px]' : 'min-h-[48px]'
-                      } ${isActive ? 'text-[#A3E635]' : 'text-[#9CA3AF]'}`
+                        pillCompact && barMode === 'nav' ? 'min-h-[42px]' : 'min-h-[48px]'
+                      } ${isActive ? 'text-[#9FE823]' : 'text-[#A5A5AA]'}`
                     }
                   >
                     {({ isActive }) => (
@@ -710,7 +794,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           <motion.span
                             layoutId="mobile-floating-pill"
                             transition={springs.snappy}
-                            className="absolute inset-0.5 rounded-2xl bg-[#A3E635]/12 border border-[#A3E635]/25"
+                            className="absolute inset-0.5 rounded-2xl bg-[#213600]/75 border border-[#9FE823]/35"
                           />
                         )}
                         <motion.span
@@ -738,8 +822,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 onClick={() => setBarMode((m) => (m === 'nav' ? 'search' : 'nav'))}
                 className={`pressable shrink-0 ml-1 w-11 h-11 rounded-2xl flex items-center justify-center border ${
                   barMode !== 'nav'
-                    ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
-                    : 'bg-[#1C212B] border-[#2C3342] text-[#E5E7EB]'
+                    ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C]'
+                    : 'bg-[#16191E] border-[#262930] text-white'
                 }`}
               >
                 <BlurIconSwap stateKey={barMode === 'nav' ? 'search' : 'close'}>

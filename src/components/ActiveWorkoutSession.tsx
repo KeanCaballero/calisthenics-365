@@ -44,15 +44,19 @@ import { playRestCompleteChime, triggerHaptic } from '../utils/audio';
 import { formatDuration, getLocalDateString } from '../utils/dates';
 import {
   EXERCISE_TEMPO_PROFILES,
+  getCoachPresetMeta,
+  getCoachVoicePreset,
   getHoldStopwatchVoiceCue,
   getRestCountdownVoiceCue,
   getVoiceCoachEnabled,
   setVoiceCoachEnabled,
   speakCoach,
   stopVoiceCoach,
+  type CoachVoicePresetId,
 } from '../utils/voiceCoach';
 import { ExerciseDetailModal } from './ExerciseDetailModal';
 import { ExerciseIllustration } from './ExerciseIllustration';
+import { VoiceCoachPicker } from './VoiceCoachPicker';
 import {
   BlurIconSwap,
   HoldToConfirmButton,
@@ -206,6 +210,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [restSecondsLeft, setRestSecondsLeft] = useState<number>(0);
   const [restRunning, setRestRunning] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => getVoiceCoachEnabled());
+  const [voicePresetId, setVoicePresetId] = useState<CoachVoicePresetId>(() =>
+    getCoachVoicePreset()
+  );
+  const lastSpokenRestRef = React.useRef<number | null>(null);
+  const lastSpokenHoldRef = React.useRef<number>(0);
+  const restCompletedHandledRef = React.useRef<boolean>(true);
 
   // Built-in Isometric Hold Stopwatch
   const [holdRunning, setHoldRunning] = useState(false);
@@ -217,6 +227,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [skipReason, setSkipReason] = useState('Joint tightness / discomfort');
   const [showSubModal, setShowSubModal] = useState(false);
   const [showStopConfirm, setShowStopConfirm] = useState(false);
+  const [showVoiceModal, setShowVoiceModal] = useState(false);
 
   const [phase, setPhase] = useState<'active' | 'summary'>('active');
   const [perceivedDifficulty, setPerceivedDifficulty] = useState<1 | 2 | 3 | 4 | 5>(
@@ -307,55 +318,75 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIndex, phase]);
 
-  // Rest countdown timer with spoken milestones (30s, 10s, 5, 3-2-1-Time!) + double chime + haptics
+  // Rest countdown ticker (pure 1s interval — zero side effects inside setState updater!)
   useEffect(() => {
-    if (!restRunning || restSecondsLeft <= 0) {
-      if (restSecondsLeft <= 0 && restRunning) setRestRunning(false);
-      return;
-    }
+    if (!restRunning) return;
     const id = window.setInterval(() => {
       setRestSecondsLeft((prev) => {
-        const next = prev - 1;
-        const cue = getRestCountdownVoiceCue(next, restTotalSeconds);
-        if (next <= 0) {
+        if (prev <= 1) {
           setRestRunning(false);
-          if (voiceEnabled) {
-            playRestCompleteChime();
-            if (cue) speakCoach(cue, { interrupt: true, rate: 1.08 });
-          }
-          triggerHaptic([120, 60, 120]);
-          showToast({ message: 'Rest complete — ready for your next set!', tone: 'lime' });
           return 0;
         }
-        if (voiceEnabled && cue) {
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [restRunning]);
+
+  // Rest countdown spoken milestones & completion chime (StrictMode-safe with ref guard)
+  useEffect(() => {
+    if (!restRunning && restSecondsLeft > 0) return;
+
+    if (restSecondsLeft === 0 && restTotalSeconds > 0 && !restCompletedHandledRef.current) {
+      restCompletedHandledRef.current = true;
+      lastSpokenRestRef.current = 0;
+      const cue = getRestCountdownVoiceCue(0, restTotalSeconds);
+      if (voiceEnabled) {
+        playRestCompleteChime();
+        if (cue) speakCoach(cue, { interrupt: true, rate: 1.08 });
+      }
+      triggerHaptic([120, 60, 120]);
+      showToast({ message: 'Rest complete — ready for your next set!', tone: 'lime' });
+      return;
+    }
+
+    if (restRunning && restSecondsLeft > 0 && lastSpokenRestRef.current !== restSecondsLeft) {
+      const cue = getRestCountdownVoiceCue(restSecondsLeft, restTotalSeconds);
+      if (cue) {
+        lastSpokenRestRef.current = restSecondsLeft;
+        if (voiceEnabled) {
           speakCoach(cue, { interrupt: true, rate: 1.1 });
         }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
+      }
+    }
   }, [restRunning, restSecondsLeft, restTotalSeconds, voiceEnabled, showToast]);
 
-  // Isometric hold stopwatch with spoken 10s & target-reached callouts
+  // Isometric hold stopwatch ticker (pure state update, zero side effects in updater)
   useEffect(() => {
     if (!holdRunning) return;
-    const targetSec = exercises[currentIndex]?.targetMin ?? 20;
     const id = window.setInterval(() => {
-      setHoldSeconds((prev) => {
-        const next = prev + 1;
-        if (voiceEnabled) {
-          const cue = getHoldStopwatchVoiceCue(next, targetSec);
-          if (cue) speakCoach(cue, { interrupt: true });
-        }
-        return next;
-      });
+      setHoldSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [holdRunning, currentIndex, exercises, voiceEnabled]);
+  }, [holdRunning]);
+
+  // Isometric hold stopwatch spoken 10s & target-reached callouts (StrictMode-safe)
+  useEffect(() => {
+    if (!holdRunning || holdSeconds <= 0 || lastSpokenHoldRef.current === holdSeconds) return;
+    const targetSec = exercises[currentIndex]?.targetMin ?? 20;
+    const cue = getHoldStopwatchVoiceCue(holdSeconds, targetSec);
+    if (cue) {
+      lastSpokenHoldRef.current = holdSeconds;
+      if (voiceEnabled) {
+        speakCoach(cue, { interrupt: true });
+      }
+    }
+  }, [holdRunning, holdSeconds, currentIndex, exercises, voiceEnabled]);
 
   useEffect(() => {
     setHoldRunning(false);
     setHoldSeconds(0);
+    lastSpokenHoldRef.current = 0;
   }, [currentIndex]);
 
   const currentItem = exercises[currentIndex];
@@ -413,6 +444,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   };
 
   const startRest = (seconds: number) => {
+    restCompletedHandledRef.current = false;
+    lastSpokenRestRef.current = null;
     setRestTotalSeconds(Math.max(1, seconds));
     setRestSecondsLeft(seconds);
     setRestRunning(true);
@@ -684,45 +717,52 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   };
 
   if (phase === 'summary' && savedSummary) {
+    const earnedXp = 50 + savedSummary.newAchievements.length * 100;
     return (
-      <Card className="max-w-2xl mx-auto space-y-6 border-[#A3E635]/35">
-        <div className="flex items-center gap-4">
-          <AnimatedCheckmark size={56} />
-          <div>
-            <Badge tone="lime">Session Saved Locally</Badge>
-            <h2 className="text-3xl font-bold uppercase tracking-wide text-[#F3F4F6] mt-1">
-              {template.name}
-            </h2>
+      <Card className="max-w-2xl mx-auto space-y-6 border-[#9FE823]/40 bg-gradient-to-b from-[#131810] to-[#121418]">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <AnimatedCheckmark size={56} />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="lime">Workout Complete</Badge>
+                <Badge tone="lime">+{earnedXp} XP Earned</Badge>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-white mt-1.5">
+                {template.name}
+              </h2>
+            </div>
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3">
           <div className="surface-inset rounded-xl p-4">
-            <p className="text-xs text-[#9CA3AF]">Duration</p>
-            <p className="text-2xl font-bold font-display tabular-nums mt-0.5 text-[#F3F4F6]">
+            <p className="text-xs text-[#A5A5AA]">Duration</p>
+            <p className="text-2xl font-bold font-display tabular-nums mt-0.5 text-white">
               {formatDuration(Math.max(60, elapsedSeconds))}
             </p>
           </div>
           <div className="surface-inset rounded-xl p-4">
-            <p className="text-xs text-[#9CA3AF]">Completed Sets</p>
-            <p className="text-3xl font-bold font-display text-[#A3E635] mt-0.5">
+            <p className="text-xs text-[#A5A5AA]">Completed Sets</p>
+            <p className="text-3xl font-bold font-display text-[#9FE823] mt-0.5">
               <AnimatedCounter to={savedSummary.completedSets} />
             </p>
           </div>
           <div className="surface-inset rounded-xl p-4">
-            <p className="text-xs text-[#9CA3AF]">Total Volume</p>
-            <p className="text-3xl font-bold font-display text-[#F3F4F6] mt-0.5">
+            <p className="text-xs text-[#A5A5AA]">Total Volume</p>
+            <p className="text-3xl font-bold font-display text-white mt-0.5">
               <AnimatedCounter to={savedSummary.totalReps} />
             </p>
           </div>
         </div>
 
         {savedSummary.newAchievements.length > 0 && (
-          <div className="rounded-xl bg-[#A3E635]/10 border border-[#A3E635]/25 p-4">
-            <p className="text-xs font-semibold text-[#BEF264] flex items-center gap-1.5">
-              <Trophy className="w-4 h-4" />
+          <div className="rounded-xl bg-[#213600]/65 border border-[#9FE823]/35 p-4">
+            <p className="text-xs font-semibold text-[#D4FF94] flex items-center gap-1.5">
+              <Trophy className="w-4 h-4 text-[#9FE823]" />
               {savedSummary.newAchievements.length} New Milestone
-              {savedSummary.newAchievements.length > 1 ? 's' : ''} Unlocked!
+              {savedSummary.newAchievements.length > 1 ? 's' : ''} Unlocked (+
+              {savedSummary.newAchievements.length * 100} XP)!
             </p>
             <p className="text-xs text-[#D1D5DB] mt-1">
               Visit Program to inspect your earned milestones and live progression recommendations.
@@ -732,7 +772,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
         {skipped.length > 0 && (
           <div className="surface-inset rounded-xl p-3.5">
-            <p className="text-xs font-semibold text-[#9CA3AF] mb-1.5">Skipped Exercises</p>
+            <p className="text-xs font-semibold text-[#A5A5AA] mb-1.5">Skipped Exercises</p>
             {skipped.map((s) => (
               <p key={s.exerciseId} className="text-xs text-[#D1D5DB]">
                 • {exerciseMap[s.exerciseId]?.name ?? s.exerciseId}: {s.reason}
@@ -745,7 +785,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           <button
             type="button"
             onClick={onFinish}
-            className="pressable min-h-[48px] rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
+            className="pressable btn-electric-lime min-h-[48px] rounded-full text-sm px-6 py-3"
           >
             Done &amp; Return
           </button>
@@ -770,48 +810,57 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Top Focus Mode Bar */}
-      <Card className="flex flex-wrap items-center justify-between gap-3 py-4">
+      <Card className="flex flex-wrap items-center justify-between gap-3 py-4 border-[#262930]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#A3E635]" aria-hidden="true" />
-            <p className="text-xs text-[#A3E635] font-semibold uppercase tracking-widest">
+            <span className="w-2 h-2 rounded-full bg-[#9FE823] shadow-[0_0_8px_#9FE823]" aria-hidden="true" />
+            <p className="text-[11px] text-[#9FE823] font-mono font-semibold uppercase tracking-[0.14em]">
               Training Focus Mode · Auto-Saved
             </p>
           </div>
-          <h2 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6] mt-0.5">
+          <h2 className="text-2xl font-display font-extrabold tracking-tight text-white mt-0.5">
             {template.name}
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={toggleVoiceCoach}
             aria-label={voiceEnabled ? 'Mute Voice Coach' : 'Enable Voice Coach'}
-            className={`pressable min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+            className={`pressable min-h-[44px] px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 ${
               voiceEnabled
-                ? 'bg-[#A3E635]/14 border-[#A3E635]/40 text-[#BEF264]'
-                : 'bg-[#1F242D] border-[#2C323F] text-[#9CA3AF]'
+                ? 'bg-[#213600]/80 border-[#9FE823]/40 text-[#D4FF94]'
+                : 'bg-[#16191E] border-[#262930] text-[#A5A5AA]'
             }`}
           >
             <BlurIconSwap stateKey={voiceEnabled ? 'voice-on' : 'voice-off'}>
               {voiceEnabled ? (
-                <Volume2 className="w-4 h-4 text-[#A3E635]" />
+                <Volume2 className="w-4 h-4 text-[#9FE823]" />
               ) : (
                 <VolumeX className="w-4 h-4" />
               )}
             </BlurIconSwap>
             <span className="hidden sm:inline">{voiceEnabled ? 'Voice ON' : 'Muted'}</span>
           </button>
-          <div className="surface-inset flex items-center gap-1.5 rounded-xl px-3.5 min-h-[44px] text-sm font-mono tabular-nums">
-            <Clock className="w-4 h-4 text-[#A3E635]" />
+          <button
+            type="button"
+            onClick={() => setShowVoiceModal(true)}
+            aria-label="Choose Coach Voice"
+            className="pressable min-h-[44px] px-3.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-medium text-[#D1D5DB] hover:text-white inline-flex items-center gap-1.5"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#9FE823]" />
+            <span>{getCoachPresetMeta(voicePresetId).name}</span>
+          </button>
+          <div className="surface-inset flex items-center gap-1.5 rounded-full px-3.5 min-h-[44px] text-sm font-mono tabular-nums">
+            <Clock className="w-4 h-4 text-[#9FE823]" />
             <span>{formatDuration(elapsedSeconds)}</span>
           </div>
           <button
             type="button"
             onClick={() => setIsPaused((p) => !p)}
             aria-label={isPaused ? 'Resume workout timer' : 'Pause workout timer'}
-            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
+            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white"
           >
             <BlurIconSwap stateKey={isPaused ? 'play' : 'pause'}>
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
@@ -821,7 +870,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             type="button"
             onClick={() => setShowStopConfirm(true)}
             aria-label="Stop workout"
-            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25"
+            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25"
           >
             <Square className="w-4 h-4" />
           </button>
@@ -829,11 +878,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       </Card>
 
       {/* Live In-Session Auto-Intensity Pill Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#12151B] border border-[#222731] px-3.5 py-2.5">
-        <span className="text-[11px] font-mono uppercase tracking-wider text-[#9CA3AF]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-2xl bg-[#121418] border border-[#262930] px-4 py-2.5">
+        <span className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA]">
           Auto-Scale Workout:
         </span>
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-[#0D0F13] border border-[#222731] flex-1 sm:flex-initial sm:w-72">
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-full bg-[#060709] border border-[#262930] w-full sm:w-72">
           {INTENSITY_PRESETS.map((preset) => {
             const active = sessionIntensity === preset.id;
             return (
@@ -841,22 +890,26 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={preset.id}
                 type="button"
                 onClick={() => handleSwitchSessionIntensity(preset.id)}
-                className={`pressable relative min-h-[34px] rounded-lg text-[11px] font-bold ${
-                  active ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                className={`pressable relative min-h-[34px] rounded-full text-[11px] font-bold ${
+                  active
+                    ? preset.id === 'max'
+                      ? 'text-white'
+                      : 'text-[#090A0C]'
+                    : 'text-[#A5A5AA] hover:text-white'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="session-intensity-pill"
                     transition={springs.snappy}
-                    className={`absolute inset-0 rounded-lg ${
+                    className={`absolute inset-0 rounded-full ${
                       preset.id === 'easy'
-                        ? 'bg-sky-400'
+                        ? 'bg-[#C4F970]'
                         : preset.id === 'moderate'
-                          ? 'bg-[#A3E635]'
+                          ? 'bg-[#9FE823]'
                           : preset.id === 'hard'
-                            ? 'bg-amber-400'
-                            : 'bg-rose-400'
+                            ? 'bg-[#F59E0B]'
+                            : 'bg-[#EF4444]'
                     }`}
                   />
                 )}
@@ -869,12 +922,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
       {/* Exercise Stepper Pills */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
+        <div className="flex items-center justify-between text-xs text-[#A5A5AA]">
           <span>
             Exercise {currentIndex + 1} of {exercises.length}{' '}
-            <span className="hidden sm:inline text-[#6B7280]">· Swipe card to switch</span>
+            <span className="hidden sm:inline text-[#71717A]">· Swipe card to switch</span>
           </span>
-          <span className="font-mono tabular-nums">
+          <span className="font-mono tabular-nums text-white">
             {completedExercisesCount} / {exercises.length} completed
           </span>
         </div>
@@ -890,14 +943,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 key={`${item.exerciseId}-${idx}`}
                 type="button"
                 onClick={() => setCurrentIndex(idx)}
-                className={`pressable shrink-0 min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium border ${
+                className={`pressable shrink-0 min-h-[40px] px-4 py-1.5 rounded-full text-xs font-medium border ${
                   active
-                    ? 'bg-[#A3E635]/15 border-[#A3E635]/50 text-[#BEF264]'
+                    ? 'bg-[#213600]/80 border-[#9FE823]/55 text-[#D4FF94]'
                     : allDone
-                      ? 'bg-[#192116] border-[#A3E635]/25 text-[#A3E635]'
+                      ? 'bg-[#121710] border-[#9FE823]/30 text-[#9FE823]'
                       : isSkip
-                        ? 'bg-[#1F242D] border-[#2E3440] text-[#9CA3AF] line-through'
-                        : 'bg-[#15181D] border-[#262B35] text-[#9CA3AF]'
+                        ? 'bg-[#16191E] border-[#262930] text-[#71717A] line-through'
+                        : 'bg-[#121418] border-[#262930] text-[#A5A5AA] hover:text-white'
                 }`}
               >
                 {idx + 1}. {ex?.name ?? item.exerciseId}
@@ -917,7 +970,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 cy="28"
                 r={restRingRadius}
                 fill="none"
-                stroke="#232832"
+                stroke="#1E2229"
                 strokeWidth="4.5"
               />
               <motion.circle
@@ -925,7 +978,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 cy="28"
                 r={restRingRadius}
                 fill="none"
-                stroke="#A3E635"
+                stroke="#9FE823"
                 strokeWidth="4.5"
                 strokeLinecap="round"
                 strokeDasharray={restRingCircumference}
@@ -936,15 +989,15 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             </svg>
             <Timer
               className={`w-4 h-4 absolute ${
-                restRunning ? 'text-[#A3E635]' : 'text-[#6B7280]'
+                restRunning ? 'text-[#9FE823]' : 'text-[#71717A]'
               }`}
             />
           </div>
           <div>
-            <p className="text-[11px] uppercase tracking-wider text-[#9CA3AF] font-semibold">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA] font-semibold">
               Rest Countdown
             </p>
-            <p className="text-2xl font-bold font-display tabular-nums text-[#F3F4F6] leading-tight">
+            <p className="text-2xl font-extrabold font-display tabular-nums text-white leading-tight">
               {restSecondsLeft > 0 ? formatDuration(restSecondsLeft) : 'Ready'}
             </p>
           </div>
@@ -960,7 +1013,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 speakCoach(`Rest ${target} seconds.`, { interrupt: true });
               }
             }}
-            className="pressable min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-semibold text-[#F3F4F6]"
+            className="pressable min-h-[40px] px-4 py-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white"
           >
             Start {currentItem?.restSeconds || 60}s
           </button>
@@ -970,7 +1023,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
               setRestSecondsLeft((s) => s + 15);
               setRestTotalSeconds((t) => Math.max(t, restSecondsLeft + 15));
             }}
-            className="pressable min-h-[40px] px-3 py-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-xs font-mono text-[#E5E7EB]"
+            className="pressable min-h-[40px] px-3.5 py-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-mono text-white"
           >
             +15s
           </button>
@@ -978,11 +1031,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             type="button"
             onClick={toggleVoiceCoach}
             aria-label={voiceEnabled ? 'Mute voice and rest chime' : 'Unmute voice and rest chime'}
-            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
+            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
           >
             <BlurIconSwap stateKey={voiceEnabled ? 'sound' : 'muted'}>
               {voiceEnabled ? (
-                <Volume2 className="w-4 h-4 text-[#A3E635]" />
+                <Volume2 className="w-4 h-4 text-[#9FE823]" />
               ) : (
                 <VolumeX className="w-4 h-4" />
               )}
@@ -991,11 +1044,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
+              restCompletedHandledRef.current = true;
               setRestRunning(false);
               setRestSecondsLeft(0);
             }}
             aria-label="Reset rest timer"
-            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
+            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -1033,7 +1087,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                     exerciseName={currentExercise.name}
                     interactive
                     voiceAllowed={voiceEnabled}
-                    className="w-full h-52"
+                    onEnableVoice={() => {
+                      setVoiceEnabled(true);
+                      setVoiceCoachEnabled(true);
+                    }}
+                    className="w-full h-60"
                   />
                 </div>
 
@@ -1053,28 +1111,28 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                             { interrupt: true, force: true }
                           );
                         }}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#A3E635]/12 border border-[#A3E635]/30 text-[#BEF264] hover:bg-[#A3E635]/20"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#213600]/80 border border-[#9FE823]/35 text-[#D4FF94] hover:bg-[#213600]"
                       >
-                        <Volume2 className="w-3.5 h-3.5" /> Cue
+                        <Volume2 className="w-3.5 h-3.5 text-[#9FE823]" /> Cue
                       </button>
                       <button
                         type="button"
                         onClick={() => setDetailExercise(currentExercise)}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white"
                       >
                         <Info className="w-3.5 h-3.5" /> Form
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowSubModal(true)}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#E5E7EB]"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white"
                       >
                         <RefreshCw className="w-3.5 h-3.5" /> Swap
                       </button>
                       <button
                         type="button"
                         onClick={() => setShowSkipModal(true)}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#9CA3AF]"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
                       >
                         <SkipForward className="w-3.5 h-3.5" /> Skip
                       </button>
@@ -1082,10 +1140,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   </div>
 
                   <div>
-                    <h3 className="text-2xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+                    <h3 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-white">
                       {currentExercise.name}
                     </h3>
-                    <p className="text-xs text-[#9CA3AF] mt-1">
+                    <p className="text-xs font-mono text-[#A5A5AA] mt-1">
                       Target: {currentItem.setsMin}–{currentItem.setsMax} sets ×{' '}
                       {currentItem.targetMin}
                       {currentItem.targetMax !== currentItem.targetMin
@@ -1103,8 +1161,10 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   )}
 
                   {progressionHint && progressionHint.sessionsEvaluated > 0 && (
-                    <div className="rounded-xl bg-[#A3E635]/8 border border-[#A3E635]/20 px-3.5 py-2 text-xs text-[#BEF264]">
-                      <span className="font-semibold">{progressionHint.decision}:</span>{' '}
+                    <div className="rounded-xl bg-[#213600]/65 border border-[#9FE823]/30 px-3.5 py-2 text-xs text-[#D4FF94]">
+                      <span className="font-mono font-bold uppercase tracking-wider text-[#9FE823]">
+                        {progressionHint.decision}:
+                      </span>{' '}
                       {progressionHint.recommendedAction}
                     </div>
                   )}
@@ -1113,12 +1173,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
               {/* Built-in Isometric Hold Stopwatch for timed exercises */}
               {isTimedHold && !isCurrentSkipped && (
-                <div className="rounded-xl bg-[#10141A] border border-sky-500/25 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-xl bg-[#11150F] border border-[#9FE823]/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider font-semibold text-sky-300">
+                    <p className="text-[11px] font-mono uppercase tracking-wider font-semibold text-[#9FE823]">
                       Isometric Hold Stopwatch
                     </p>
-                    <p className="text-3xl font-bold font-display tabular-nums text-[#F3F4F6]">
+                    <p className="text-3xl font-extrabold font-display tabular-nums text-white">
                       <NumberPop value={`${holdSeconds}s`} />
                     </p>
                   </div>
@@ -1138,7 +1198,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                           return next;
                         })
                       }
-                      className="pressable min-h-[44px] px-4 rounded-xl bg-sky-400 text-[#0E1013] font-semibold text-xs inline-flex items-center gap-1.5"
+                      className="pressable btn-electric-lime min-h-[44px] px-4 rounded-full text-xs inline-flex items-center gap-1.5"
                     >
                       {holdRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
                       {holdRunning ? 'Stop Hold' : 'Start Hold'}
@@ -1147,7 +1207,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       type="button"
                       disabled={holdSeconds === 0}
                       onClick={handleApplyHoldToNextSet}
-                      className="pressable min-h-[44px] px-3.5 rounded-xl bg-[#1F242D] disabled:opacity-40 text-xs font-semibold text-[#BEF264]"
+                      className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] border border-[#262930] disabled:opacity-40 text-xs font-semibold text-[#D4FF94]"
                     >
                       Apply to Set
                     </button>
@@ -1158,7 +1218,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                         setHoldSeconds(0);
                       }}
                       aria-label="Reset hold stopwatch"
-                      className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1F242D] text-[#9CA3AF]"
+                      className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-[#16191E] border border-[#262930] text-[#A5A5AA]"
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
@@ -1189,14 +1249,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       key={set.setNumber}
                       className={`rounded-2xl border p-3.5 transition-colors duration-200 ${
                         set.completed
-                          ? 'bg-[#A3E635]/8 border-[#A3E635]/35'
-                          : 'bg-[#101216] border-[#222731]'
+                          ? 'bg-[#213600]/45 border-[#9FE823]/40'
+                          : 'bg-[#060709] border-[#262930]'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="flex items-center justify-between gap-2.5">
                           <div className="flex items-center gap-2.5">
-                            <span className="w-9 h-9 shrink-0 rounded-xl bg-[#1A1E25] border border-[#2B3240] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
+                            <span className="w-9 h-9 shrink-0 rounded-xl bg-[#16191E] border border-[#262930] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
                               #{set.setNumber}
                             </span>
 
@@ -1210,16 +1270,16 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                     completedValue: Math.max(0, set.completedValue - 1),
                                   })
                                 }
-                                className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                                className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] flex items-center justify-center text-white"
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
-                              <div className="w-16 text-center rounded-xl bg-[#15181D] border border-[#2B3240] py-1.5">
+                              <div className="w-16 text-center rounded-xl bg-[#121418] border border-[#262930] py-1.5">
                                 <NumberPop
                                   value={set.completedValue}
-                                  className="font-mono text-base font-bold text-[#F3F4F6] justify-center"
+                                  className="font-mono text-base font-bold text-white justify-center"
                                 />
-                                <span className="text-[9px] text-[#9CA3AF] uppercase block leading-none mt-0.5">
+                                <span className="text-[9px] text-[#A5A5AA] uppercase block leading-none mt-0.5">
                                   {unitLabel}
                                 </span>
                               </div>
@@ -1231,7 +1291,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                     completedValue: Math.min(300, set.completedValue + 1),
                                   })
                                 }
-                                className="pressable w-11 h-11 rounded-xl bg-[#1B1F26] hover:bg-[#252B36] border border-[#2D3442] flex items-center justify-center text-[#E5E7EB]"
+                                className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] flex items-center justify-center text-white"
                               >
                                 <Plus className="w-4 h-4" />
                               </button>
@@ -1251,8 +1311,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                             }
                             className={`sm:hidden shrink-0 w-12 h-12 rounded-xl flex items-center justify-center border ${
                               set.completed
-                                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
-                                : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                                ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] shadow-[0_6px_18px_-6px_rgba(159,232,35,0.75)]'
+                                : 'bg-[#16191E] border-[#262930] text-[#A5A5AA] hover:text-white'
                             }`}
                           >
                             <Check className="w-5 h-5 stroke-[2.5]" />
@@ -1261,8 +1321,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
                         {/* Gliding RIR Pills + Origin-Aware Effort Menu + Desktop Pulse Check */}
                         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-                          <div className="flex items-center gap-1 rounded-xl bg-[#15181D] border border-[#262B35] px-2 py-1">
-                            <span className="text-[10px] font-semibold text-[#9CA3AF] mr-0.5">
+                          <div className="flex items-center gap-1 rounded-xl bg-[#121418] border border-[#262930] px-2 py-1">
+                            <span className="text-[10px] font-mono font-semibold text-[#A5A5AA] mr-0.5">
                               RIR
                             </span>
                             {[0, 1, 2, 3].map((r) => {
@@ -1276,15 +1336,15 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                                   }
                                   className={`pressable relative w-7 h-8 rounded-lg text-xs font-mono font-semibold ${
                                     activeRir
-                                      ? 'text-[#0E1013]'
-                                      : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                                      ? 'text-[#090A0C]'
+                                      : 'text-[#A5A5AA] hover:text-white'
                                   }`}
                                 >
                                   {activeRir && (
                                     <motion.span
                                       layoutId={`rir-pill-${currentItem.exerciseId}-${set.setNumber}`}
                                       transition={springs.snappy}
-                                      className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                                      className="absolute inset-0 rounded-lg bg-[#9FE823]"
                                     />
                                   )}
                                   <span className="relative z-10">{r === 3 ? '3+' : r}</span>
@@ -1316,8 +1376,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                             }
                             className={`hidden sm:flex shrink-0 w-12 h-12 rounded-xl items-center justify-center border ${
                               set.completed
-                                ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] shadow-[0_6px_18px_-6px_rgba(163,230,53,0.7)]'
-                                : 'bg-[#1F242D] border-[#2F3645] text-[#9CA3AF] hover:text-[#F3F4F6]'
+                                ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] shadow-[0_6px_18px_-6px_rgba(159,232,35,0.75)]'
+                                : 'bg-[#16191E] border-[#262930] text-[#A5A5AA] hover:text-white'
                             }`}
                           >
                             <Check className="w-5 h-5 stroke-[2.5]" />
@@ -1330,7 +1390,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => addSet(currentItem)}
-                    className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#A3E635] hover:text-[#BEF264] px-3 py-2 rounded-xl hover:bg-[#A3E635]/8"
+                    className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#9FE823] hover:text-[#D4FF94] px-3 py-2 rounded-full hover:bg-[#213600]/60"
                   >
                     <Plus className="w-4 h-4" /> Add Another Set
                   </button>
@@ -1338,12 +1398,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
               )}
 
               {/* Exercise Navigation with Button-to-Progress Finish */}
-              <div className="flex items-center justify-between pt-3 border-t border-[#222731]">
+              <div className="flex items-center justify-between pt-3 border-t border-[#262930]">
                 <button
                   type="button"
                   disabled={currentIndex === 0}
                   onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F242D] disabled:opacity-40 px-4 py-2.5 text-sm font-medium text-[#E5E7EB]"
+                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] border border-[#262930] disabled:opacity-40 px-5 py-2.5 text-sm font-medium text-white"
                 >
                   <ArrowLeft className="w-4 h-4" /> Previous
                 </button>
@@ -1352,7 +1412,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setCurrentIndex((i) => i + 1)}
-                    className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-6 py-2.5 text-sm font-semibold text-[#0E1013]"
+                    className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-sm"
                   >
                     Next Exercise <ArrowRight className="w-4 h-4" />
                   </button>
@@ -1361,12 +1421,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                     type="button"
                     disabled={saving}
                     onClick={handleCompleteWorkout}
-                    className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] px-6 py-2.5 text-sm font-semibold text-[#0E1013]"
+                    className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm"
                   >
                     <BlurIconSwap stateKey={saving ? 'saving' : 'ready'}>
                       <CheckCircle2 className="w-4 h-4" />
                     </BlurIconSwap>
-                    {saving ? 'Saving Session...' : 'Finish & Save Workout'}
+                    {saving ? 'Saving Session...' : 'Finish & Save Workout · +50 XP'}
                   </button>
                 )}
               </div>
@@ -1389,8 +1449,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 onClick={() => setPerceivedDifficulty(lvl)}
                 className={`pressable flex-1 min-h-[44px] rounded-xl text-sm font-semibold border ${
                   perceivedDifficulty === lvl
-                    ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
-                    : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
+                    ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C]'
+                    : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
                 }`}
               >
                 {lvl}
@@ -1502,6 +1562,25 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
             <p className="text-sm text-[#9CA3AF]">No compatible alternatives found.</p>
           )}
         </div>
+      </Modal>
+
+      <Modal
+        open={showVoiceModal}
+        onClose={() => setShowVoiceModal(false)}
+        title="Voice Coach Studio"
+        subtitle="Pick a Coach Persona, any installed browser/system voice, and your preferred tempo speed."
+        maxWidthClass="max-w-2xl"
+      >
+        <VoiceCoachPicker
+          compact
+          onVoiceChange={(nextPreset) => {
+            setVoicePresetId(nextPreset);
+            if (!voiceEnabled) {
+              setVoiceEnabled(true);
+              setVoiceCoachEnabled(true);
+            }
+          }}
+        />
       </Modal>
 
       <Modal

@@ -35,7 +35,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
           kind={exercise.illustrationKey}
           exerciseName={exercise.name}
           interactive
-          className="w-full h-52"
+          className="w-full h-56"
         />
 
         <div className="flex flex-wrap gap-2">
@@ -54,16 +54,16 @@ export const ExerciseDetailModal: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
-          <h3 className="text-xs font-semibold text-[#9CA3AF] uppercase tracking-wider mb-1.5">
+        <div className="rounded-xl bg-[#060709] border border-[#262930] p-4">
+          <h3 className="text-xs font-mono font-semibold text-[#A5A5AA] uppercase tracking-wider mb-1.5">
             Starting Position
           </h3>
           <p className="text-sm text-[#E5E7EB] leading-relaxed">{exercise.startingPosition}</p>
         </div>
 
         <div>
-          <h3 className="text-sm font-semibold text-[#F3F4F6] mb-2 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#A3E635]" />
+          <h3 className="text-sm font-semibold text-white mb-2 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#9FE823]" />
             Step-by-Step Execution
           </h3>
           <ol className="space-y-2">
@@ -72,7 +72,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
                 key={i}
                 className="flex items-start gap-2.5 text-sm text-[#D1D5DB] leading-relaxed"
               >
-                <span className="shrink-0 w-5 h-5 rounded-md bg-[#232730] text-[#A3E635] text-xs font-mono flex items-center justify-center mt-0.5">
+                <span className="shrink-0 w-5 h-5 rounded-md bg-[#213600]/80 border border-[#9FE823]/30 text-[#9FE823] text-xs font-mono flex items-center justify-center mt-0.5">
                   {i + 1}
                 </span>
                 <span>{step}</span>
@@ -82,14 +82,14 @@ export const ExerciseDetailModal: React.FC<Props> = ({
         </div>
 
         <div className="grid sm:grid-cols-2 gap-3">
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
-            <h4 className="text-xs font-semibold text-[#A3E635] flex items-center gap-1.5 mb-1">
+          <div className="rounded-xl bg-[#060709] border border-[#262930] p-3.5">
+            <h4 className="text-xs font-semibold text-[#9FE823] flex items-center gap-1.5 mb-1">
               <Wind className="w-3.5 h-3.5" />
               Breathing Guidance
             </h4>
             <p className="text-xs text-[#D1D5DB] leading-relaxed">{exercise.breathingGuidance}</p>
           </div>
-          <div className="rounded-xl bg-[#14161A] border border-[#242830] p-3.5">
+          <div className="rounded-xl bg-[#060709] border border-[#262930] p-3.5">
             <h4 className="text-xs font-semibold text-amber-300 flex items-center gap-1.5 mb-1">
               <ShieldAlert className="w-3.5 h-3.5" />
               Safety Notes
@@ -98,7 +98,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#14161A] border border-[#242830] p-4">
+        <div className="rounded-xl bg-[#060709] border border-[#262930] p-4">
           <h4 className="text-xs font-semibold text-rose-300 flex items-center gap-1.5 mb-2">
             <AlertTriangle className="w-3.5 h-3.5" />
             Common Mistakes to Avoid
@@ -115,7 +115,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
 
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
-            <p className="text-xs font-semibold text-[#9CA3AF] mb-2 flex items-center gap-1">
+            <p className="text-xs font-semibold text-[#A5A5AA] mb-2 flex items-center gap-1">
               <Info className="w-3.5 h-3.5" /> Easier Variations
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -127,7 +127,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
                     key={id}
                     type="button"
                     onClick={() => onSelectVariation(id)}
-                    className="pressable text-xs px-2.5 py-1 rounded-lg bg-[#232730] hover:bg-[#2C313D] text-[#E5E7EB]"
+                    className="pressable text-xs px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#E5E7EB]"
                   >
                     {label}
                   </button>
@@ -140,7 +140,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
             </div>
           </div>
           <div>
-            <p className="text-xs font-semibold text-[#9CA3AF] mb-2">Harder Variations</p>
+            <p className="text-xs font-semibold text-[#A5A5AA] mb-2">Harder Variations</p>
             <div className="flex flex-wrap gap-1.5">
               {exercise.harderVariations.map((id) => {
                 const target = EXERCISE_MAP[id];
@@ -150,7 +150,7 @@ export const ExerciseDetailModal: React.FC<Props> = ({
                     key={id}
                     type="button"
                     onClick={() => onSelectVariation(id)}
-                    className="pressable text-xs px-2.5 py-1 rounded-lg bg-[#A3E635]/12 hover:bg-[#A3E635]/20 text-[#BEF264]"
+                    className="pressable text-xs px-3 py-1.5 rounded-full bg-[#213600]/80 hover:bg-[#213600] border border-[#9FE823]/35 text-[#D4FF94]"
                   >
                     {label}
                   </button>

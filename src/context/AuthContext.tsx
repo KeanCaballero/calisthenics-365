@@ -2,6 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { User } from '@supabase/supabase-js';
 import { resetLocalDatabaseForNewUser } from '../db/database';
 import {
+  clearOfflineDemoData,
+  DEMO_DATA_KEY,
+  isDemoDataActive,
+  isDemoDismissedByUser,
+  seedOfflineDemoData,
+} from '../db/demoSeed';
+import {
   getSupabaseClient,
   isCloudSyncConfigured,
   pullCloudSnapshotToLocal,
@@ -19,8 +26,11 @@ interface AuthContextValue {
   authLoading: boolean;
   syncingAccount: boolean;
   guestMode: boolean;
+  demoDataActive: boolean;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
+  resetDemoData: () => Promise<void>;
+  loadDemoData: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (
     email: string,
@@ -45,10 +55,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
   });
+  const [demoDataActive, setDemoDataActive] = useState<boolean>(() => isDemoDataActive());
 
   const hydrateForUser = useCallback(async (authedUser: User, fallbackName?: string) => {
     setSyncingAccount(true);
     try {
+      const wasDemoActive = isDemoDataActive();
+      setDemoDataActive(false);
+      try {
+        window.localStorage.setItem(DEMO_DATA_KEY, '0');
+      } catch {
+        // ignore
+      }
       const lastUid = window.localStorage.getItem(LAST_SYNCED_UID_KEY);
       const pullRes = await pullCloudSnapshotToLocal('replace');
 
@@ -57,8 +75,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      // No cloud snapshot yet: if switching to a brand-new user account, give them a clean onboarding workspace
-      if (lastUid !== authedUser.id) {
+      // No cloud snapshot yet: if switching to a brand-new user account (or coming from demo mode), give them a clean onboarding workspace
+      if (lastUid !== authedUser.id || wasDemoActive) {
         const metaName =
           fallbackName ||
           (typeof authedUser.user_metadata?.name === 'string'
@@ -76,6 +94,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncingAccount(false);
     }
   }, []);
+
+  // Auto-populate rich 4-week showcase dataset for empty Offline Preview Mode (unless user explicitly reset it)
+  useEffect(() => {
+    if (authLoading || user || !guestMode) return;
+    if (isDemoDismissedByUser()) return;
+    let cancelled = false;
+    seedOfflineDemoData()
+      .then((res) => {
+        if (!cancelled && res.seeded) {
+          setDemoDataActive(true);
+        }
+      })
+      .catch(() => {
+        // graceful fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user, guestMode]);
 
   useEffect(() => {
     if (!isCloudSyncConfigured()) {
@@ -118,6 +155,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
+    if (!isDemoDismissedByUser()) {
+      void seedOfflineDemoData().then((res) => {
+        if (res.seeded) setDemoDataActive(true);
+      });
+    }
   }, []);
 
   const exitGuestMode = useCallback(() => {
@@ -127,6 +169,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
+  }, []);
+
+  const resetDemoData = useCallback(async () => {
+    await clearOfflineDemoData();
+    setDemoDataActive(false);
+  }, []);
+
+  const loadDemoData = useCallback(async () => {
+    const res = await seedOfflineDemoData(undefined, { force: true });
+    if (res.seeded) setDemoDataActive(true);
   }, []);
 
   const signIn = useCallback(
@@ -182,8 +234,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authLoading,
         syncingAccount,
         guestMode,
+        demoDataActive,
         enterGuestMode,
         exitGuestMode,
+        resetDemoData,
+        loadDemoData,
         signIn,
         signUp,
         signOut,

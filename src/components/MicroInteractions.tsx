@@ -23,18 +23,18 @@ export const SquashToggle: React.FC<{
       onPointerUp={() => setPressed(false)}
       onPointerLeave={() => setPressed(false)}
       onClick={() => onChange(!checked)}
-      className="pressable w-full flex items-center justify-between gap-3 rounded-xl bg-[#101216] border border-[#222731] hover:border-[#373E4D] px-3.5 py-2.5 text-left min-h-[46px]"
+      className="pressable w-full flex items-center justify-between gap-3 rounded-xl bg-[#060709] border border-[#262930] hover:border-[#4A4E57] px-3.5 py-2.5 text-left min-h-[46px]"
     >
       <div className="min-w-0">
-        <span className="text-xs font-semibold text-[#F3F4F6] block">{label}</span>
+        <span className="text-xs font-semibold text-white block">{label}</span>
         {description && (
-          <span className="text-[11px] text-[#9CA3AF] block mt-0.5">{description}</span>
+          <span className="text-[11px] text-[#A5A5AA] block mt-0.5">{description}</span>
         )}
       </div>
 
       <span
         className={`relative inline-flex items-center shrink-0 w-12 h-7 rounded-full p-1 transition-colors duration-200 ${
-          checked ? 'bg-[#A3E635]' : 'bg-[#262C38]'
+          checked ? 'bg-[#9FE823]' : 'bg-[#262B33]'
         }`}
       >
         <motion.span
@@ -45,7 +45,7 @@ export const SquashToggle: React.FC<{
             x: checked ? (pressed ? 16 : 20) : 0,
           }}
           className={`h-5 rounded-full shadow-sm ${
-            checked ? 'bg-[#0E1013]' : 'bg-[#E5E7EB]'
+            checked ? 'bg-[#090A0C]' : 'bg-[#E5E7EB]'
           }`}
         />
       </span>
@@ -95,9 +95,9 @@ export const HoldToConfirmButton: React.FC<{
   const baseStyle =
     tone === 'rose'
       ? 'bg-rose-500/12 border-rose-500/30 text-rose-300'
-      : 'bg-[#A3E635]/12 border-[#A3E635]/30 text-[#BEF264]';
+      : 'bg-[#213600]/80 border-[#9FE823]/40 text-[#D4FF94]';
   const fillStyle =
-    tone === 'rose' ? 'bg-rose-500 text-white' : 'bg-[#A3E635] text-[#0E1013]';
+    tone === 'rose' ? 'bg-rose-500 text-white' : 'bg-[#9FE823] text-[#090A0C]';
 
   return (
     <button
@@ -225,7 +225,7 @@ export const PulseConfirmButton: React.FC<{
             animate={{ scale: 1.55, opacity: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.48, ease: motionTokens.easing.smooth }}
-            className="pointer-events-none absolute inset-0 rounded-xl border-2 border-[#A3E635]"
+            className="pointer-events-none absolute inset-0 rounded-xl border-2 border-[#9FE823]"
           />
         )}
       </AnimatePresence>
@@ -243,7 +243,8 @@ export const OriginMenuSelect: React.FC<{
   options: { value: string; label: string; tone?: string }[];
   onChange: (value: string) => void;
   ariaLabel: string;
-}> = ({ value, options, onChange, ariaLabel }) => {
+  menuWidthClass?: string;
+}> = ({ value, options, onChange, ariaLabel, menuWidthClass = 'w-36' }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
@@ -276,11 +277,11 @@ export const OriginMenuSelect: React.FC<{
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => setOpen((o) => !o)}
-        className="pressable h-11 min-w-[104px] rounded-xl bg-[#15181D] hover:bg-[#1C2028] border border-[#262B35] px-3 text-xs font-medium text-[#F3F4F6] flex items-center justify-between gap-2"
+        className="pressable h-11 min-w-[112px] rounded-xl bg-[#121418] hover:bg-[#1E2229] border border-[#262930] px-3 text-xs font-medium text-white flex items-center justify-between gap-2"
       >
-        <span>{current?.label}</span>
+        <span className="truncate">{current?.label}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-[#9CA3AF] transition-transform duration-150 ${
+          className={`w-3.5 h-3.5 shrink-0 text-[#A5A5AA] transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -303,7 +304,7 @@ export const OriginMenuSelect: React.FC<{
             }
             transition={springs.snappy}
             style={{ transformOrigin: 'top right' }}
-            className="absolute right-0 mt-1.5 z-40 w-36 rounded-xl bg-[#181C24] border border-[#2F3645] shadow-2xl p-1 space-y-0.5"
+            className={`absolute right-0 mt-1.5 z-40 ${menuWidthClass} rounded-xl bg-[#121418] border border-[#262930] shadow-2xl p-1 space-y-0.5`}
           >
             {options.map((opt) => {
               const selected = opt.value === value;
@@ -317,14 +318,14 @@ export const OriginMenuSelect: React.FC<{
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className={`pressable w-full px-2.5 py-2 rounded-lg text-xs text-left flex items-center justify-between ${
+                  className={`pressable w-full px-2.5 py-2 rounded-lg text-xs text-left flex items-center justify-between gap-2 ${
                     selected
-                      ? 'bg-[#A3E635]/15 text-[#BEF264] font-semibold'
-                      : 'text-[#D1D5DB] hover:bg-[#232936]'
+                      ? 'bg-[#213600]/80 text-[#D4FF94] font-semibold'
+                      : 'text-[#D1D5DB] hover:bg-[#1E2229]'
                   }`}
                 >
-                  <span>{opt.label}</span>
-                  {selected && <Check className="w-3.5 h-3.5 text-[#A3E635]" />}
+                  <span className="truncate">{opt.label}</span>
+                  {selected && <Check className="w-3.5 h-3.5 shrink-0 text-[#9FE823]" />}
                 </button>
               );
             })}
@@ -349,10 +350,10 @@ export const AnimatedCheckbox: React.FC<{
     tone === 'rose'
       ? checked
         ? 'bg-rose-500 border-rose-500'
-        : 'bg-[#101216] border-[#353C4A]'
+        : 'bg-[#060709] border-[#262930]'
       : checked
-        ? 'bg-[#A3E635] border-[#A3E635]'
-        : 'bg-[#101216] border-[#353C4A]';
+        ? 'bg-[#9FE823] border-[#9FE823]'
+        : 'bg-[#060709] border-[#262930]';
 
   return (
     <button

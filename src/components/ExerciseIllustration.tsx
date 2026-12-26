@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { ExternalLink, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { IllustrationKey } from '../types';
 import {
@@ -7,6 +7,14 @@ import {
   speakCoach,
   stopVoiceCoach,
 } from '../utils/voiceCoach';
+import {
+  ATHLETE_RIGS,
+  buildTaperedLimbPath,
+  buildTorsoPath,
+  sampleAthletePose,
+  type MuscleFocus,
+  type Vec2,
+} from './biomechanics/athleteRig';
 
 interface Props {
   kind: IllustrationKey;
@@ -15,13 +23,18 @@ interface Props {
   interactive?: boolean;
   /** Allow external voice mute sync from ActiveWorkoutSession */
   voiceAllowed?: boolean;
+  /** Optional callback to unmute parent Focus Mode when user explicitly taps Voice here */
+  onEnableVoice?: () => void;
 }
 
 /**
- * Live 60fps animated biomechanical SVG exercise demonstrator.
- * - Zero broken images, works 100% offline in PWA mode.
- * - Pauses automatically when tab is hidden (motion-advanced Rule 2) or user prefers reduced motion.
- * - Includes interactive Play/Pause, 0.5x slow-motion toggle, live tempo cue, and optional YouTube form video link.
+ * AAA Sculpted 2.5D Anatomical Kinetic Athlete Demonstrator.
+ * - Full-body articulated silhouette across all 18 movement patterns (tapered limbs,
+ *   depth-shaded far side, sculpted torso & head, athletic shoes, soft floor shadow,
+ *   and Electric Lime #9FE823 active-muscle highlight pulsing at peak contraction).
+ * - 100% offline PWA, zero broken images, zero heavy WebGL bloat.
+ * - Automatically pauses rAF when offscreen (IntersectionObserver), tab hidden
+ *   (motion-advanced Rule 2), paused, or prefers-reduced-motion.
  */
 export const ExerciseIllustration: React.FC<Props> = ({
   kind,
@@ -29,56 +42,109 @@ export const ExerciseIllustration: React.FC<Props> = ({
   className = 'w-full h-44',
   interactive = false,
   voiceAllowed = true,
+  onEnableVoice,
 }) => {
+  const uid = useId().replace(/:/g, '');
   const reduced = useReducedMotion();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const skipNextPhaseSpeakRef = useRef(false);
+  const lastSpokenPhaseRef = useRef<number>(-1);
+
   const [playing, setPlaying] = useState(!reduced);
   const [slowMo, setSlowMo] = useState(false);
   const [voicePacerOn, setVoicePacerOn] = useState(false);
   const [tabHidden, setTabHidden] = useState(false);
-  const [phaseIdx, setPhaseIdx] = useState(0);
+  const [inView, setInView] = useState(true);
+  const [progress, setProgress] = useState(0);
 
   const meta = EXERCISE_TEMPO_PROFILES[kind] ?? EXERCISE_TEMPO_PROFILES.pushup;
+  const rig = ATHLETE_RIGS[kind] ?? ATHLETE_RIGS.pushup;
   const activeDuration = slowMo ? meta.cycleSec * 1.65 : meta.cycleSec;
-  const isAnimating = playing && !tabHidden && !reduced;
+  const isAnimating = playing && !tabHidden && inView && !reduced;
+  const phaseIdx = Math.min(
+    meta.phases.length - 1,
+    Math.floor(progress * meta.phases.length)
+  );
   const shouldSpeakPacer = interactive && voicePacerOn && voiceAllowed && isAnimating;
 
-  // Pause infinite animations & voice when tab is hidden (motion-advanced Rule 2)
+  // Pause infinite animations (and voice only on interactive stage) when tab is hidden
   useEffect(() => {
     const onVisibility = () => {
       const hidden = document.visibilityState === 'hidden';
       setTabHidden(hidden);
-      if (hidden) stopVoiceCoach();
+      if (hidden && interactive) stopVoiceCoach();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      stopVoiceCoach();
+      if (interactive) stopVoiceCoach();
     };
+  }, [interactive]);
+
+  // Pause offscreen cards (crucial when 25-31 cards render in Exercise Library)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setInView(Boolean(entries[0]?.isIntersecting));
+      },
+      { rootMargin: '80px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
-  // Reset phase index when switching exercise
+  // Reset cycle cleanly when switching exercise
   useEffect(() => {
-    setPhaseIdx(0);
+    setProgress(0);
+    lastSpokenPhaseRef.current = -1;
   }, [kind]);
 
-  // Sync live phase cue readout (and optional spoken tempo pacer) with animation loop
+  // Smooth rAF kinematic clock (full 60fps in interactive Focus Mode, lightweight 30fps in library thumbnails)
   useEffect(() => {
     if (!isAnimating) return;
-    const stepMs = Math.round((activeDuration * 1000) / meta.phases.length);
-    const id = window.setInterval(() => {
-      setPhaseIdx((i) => (i + 1) % meta.phases.length);
-    }, stepMs);
-    return () => window.clearInterval(id);
-  }, [isAnimating, activeDuration, meta.phases.length]);
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accMs = 0;
+    const frameBudgetMs = interactive ? 16 : 33;
 
-  // Speak each tempo phase live when Voice Pacer is toggled ON
+    const tick = (now: number) => {
+      const dt = Math.min(80, now - lastTime);
+      lastTime = now;
+      accMs += dt;
+      if (accMs >= frameBudgetMs) {
+        const step = accMs / (activeDuration * 1000);
+        accMs = 0;
+        setProgress((prev) => (prev + step) % 1);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isAnimating, activeDuration, interactive]);
+
+  // Speak each tempo phase cleanly on phase change without cancelling intro or overlapping speech
   useEffect(() => {
-    if (!shouldSpeakPacer) return;
+    if (!shouldSpeakPacer) {
+      lastSpokenPhaseRef.current = -1;
+      return;
+    }
+    if (skipNextPhaseSpeakRef.current) {
+      skipNextPhaseSpeakRef.current = false;
+      lastSpokenPhaseRef.current = phaseIdx;
+      return;
+    }
+    if (lastSpokenPhaseRef.current === phaseIdx) return;
+    lastSpokenPhaseRef.current = phaseIdx;
+
     const spokenCue = meta.spokenPhases[phaseIdx];
     if (spokenCue) {
       speakCoach(spokenCue, {
-        interrupt: true,
-        rate: slowMo ? 0.92 : 1.08,
+        interrupt: false,
+        skipIfBusy: true,
+        rate: slowMo ? 0.9 : 1.05,
         force: true,
       });
     }
@@ -89,6 +155,8 @@ export const ExerciseIllustration: React.FC<Props> = ({
       const next = !prev;
       if (next) {
         if (!playing) setPlaying(true);
+        if (!voiceAllowed) onEnableVoice?.();
+        skipNextPhaseSpeakRef.current = true;
         speakCoach(meta.spokenIntro, { interrupt: true, force: true });
       } else {
         stopVoiceCoach();
@@ -97,766 +165,526 @@ export const ExerciseIllustration: React.FC<Props> = ({
     });
   };
 
-  const loopTransition = isAnimating
-    ? {
-        duration: activeDuration,
-        repeat: Infinity,
-        ease: [0.42, 0, 0.58, 1] as const,
-      }
-    : { duration: 0.2 };
-
   const videoUrl = exerciseName
     ? `https://www.youtube.com/results?search_query=${encodeURIComponent(
         `how to do ${exerciseName} proper form calisthenics`
       )}`
     : null;
 
-  const renderAnimatedPose = () => {
-    switch (kind) {
-      case 'pushup':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            {/* Rigid body pivots smoothly from toes (44,86) down toward floor and back up */}
-            <motion.g
-              style={{ transformOrigin: '44px 86px' }}
-              animate={isAnimating ? { rotate: [0, 18, 18, 0] } : { rotate: 0 }}
-              transition={loopTransition}
-            >
-              {/* Torso + legs line */}
-              <line x1="44" y1="84" x2="132" y2="48" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-              {/* Head */}
-              <circle cx="144" cy="43" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-              {/* Shoulder joint cue */}
-              <circle cx="128" cy="50" r="3" fill="#A3E635" />
-            </motion.g>
-            {/* Animated pressing arm bending elbow cleanly on descent */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M128 50 L128 69 L132 87',
-                        'M135 76 L118 76 L132 87',
-                        'M135 76 L118 76 L132 87',
-                        'M128 50 L128 69 L132 87',
-                      ],
-                    }
-                  : { d: 'M128 50 L128 69 L132 87' }
-              }
-              transition={loopTransition}
-            />
-            {/* Motion cue arrow */}
-            <motion.path
-              d="M96 22 L96 36 M91 31 L96 37 L101 31"
-              stroke="#A3E635"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={isAnimating ? { y: [0, 8, 8, 0], opacity: [0.4, 1, 1, 0.4] } : { y: 0, opacity: 0.7 }}
-              transition={loopTransition}
-            />
-          </>
-        );
+  const pose = reduced
+    ? rig.frames[rig.heroFrameIndex] ?? rig.frames[0]
+    : sampleAthletePose(rig.frames, progress);
 
-      case 'squat':
-        return (
-          <>
-            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
-            {/* Animated hip/knee/torso squat cycle */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M98 48 L100 69 L100 88',
-                        'M76 66 L112 66 L100 88',
-                        'M76 66 L112 66 L100 88',
-                        'M98 48 L100 69 L100 88',
-                      ],
-                    }
-                  : { d: 'M82 62 L110 64 L100 88' }
-              }
-              transition={loopTransition}
-            />
-            <motion.path
-              fill="none"
-              stroke="#E5E7EB"
-              strokeWidth="4.8"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M98 48 L98 24',
-                        'M76 66 L94 40',
-                        'M76 66 L94 40',
-                        'M98 48 L98 24',
-                      ],
-                    }
-                  : { d: 'M82 62 L95 36' }
-              }
-              transition={loopTransition}
-            />
-            {/* Counterbalance arms */}
-            <motion.path
-              fill="none"
-              stroke="#9CA3AF"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M98 30 L106 48',
-                        'M92 45 L126 45',
-                        'M92 45 L126 45',
-                        'M98 30 L106 48',
-                      ],
-                    }
-                  : { d: 'M93 41 L122 43' }
-              }
-              transition={loopTransition}
-            />
-            <motion.circle
-              r="7.5"
-              fill="#101216"
-              stroke="#E5E7EB"
-              strokeWidth="3"
-              animate={
-                isAnimating
-                  ? { cx: [98, 98, 98, 98], cy: [15, 31, 31, 15] }
-                  : { cx: 96, cy: 27 }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
+  const effort = pose.effort;
+  const focus: MuscleFocus = rig.muscleFocus;
 
-      case 'snow_angel':
-        return (
-          <>
-            <line x1="16" y1="86" x2="184" y2="86" stroke="#262C38" strokeWidth="2" />
-            <line x1="44" y1="78" x2="132" y2="78" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            <circle cx="144" cy="76" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <path d="M164 62 Q118 22 66 64" fill="none" stroke="#2E3545" strokeWidth="2" strokeDasharray="4 4" />
-            {/* Sweeping arm arc from overhead to hip */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M126 74 L162 62',
-                        'M126 74 L112 36',
-                        'M126 74 L68 64',
-                        'M126 74 L112 36',
-                        'M126 74 L162 62',
-                      ],
-                    }
-                  : { d: 'M126 74 L106 44' }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
+  // Dynamic soft floor shadow anchored under center of mass
+  const centerX =
+    (pose.hipNear[0] + pose.shoulderNear[0] + pose.ankleNear[0] + pose.ankleFar[0]) / 4;
+  const lowestY = Math.max(
+    pose.ankleNear[1],
+    pose.ankleFar[1],
+    pose.wristNear[1],
+    pose.hipNear[1]
+  );
+  const heightLift = Math.max(0, 113 - lowestY);
+  const shadowRx = Math.max(22, (rig.prop === 'mat' ? 58 : 34) - heightLift * 0.35);
+  const shadowOpacity = Math.max(0.22, 0.55 - heightLift * 0.01);
 
-      case 'glute_bridge':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <circle cx="44" cy="80" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <motion.path
-              fill="none"
-              stroke="#E5E7EB"
-              strokeWidth="4.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M52 84 L102 82 L134 56 L142 86',
-                        'M52 84 L104 52 L134 52 L142 86',
-                        'M52 84 L104 52 L134 52 L142 86',
-                        'M52 84 L102 82 L134 56 L142 86',
-                      ],
-                    }
-                  : { d: 'M52 84 L104 52 L134 52 L142 86' }
-              }
-              transition={loopTransition}
-            />
-            <motion.circle
-              r="4.5"
-              fill="#A3E635"
-              animate={
-                isAnimating
-                  ? { cx: [102, 104, 104, 102], cy: [82, 52, 52, 82] }
-                  : { cx: 104, cy: 52 }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
+  // Prime-mover lime highlight flags
+  const limeUpperArmNear =
+    focus === 'chest_arms' ||
+    focus === 'shoulders' ||
+    focus === 'biceps' ||
+    focus === 'back_lats' ||
+    focus === 'cardio_stride';
+  const limeForearmNear = focus === 'chest_arms' || focus === 'shoulders' || focus === 'biceps';
+  const limeThighNear =
+    focus === 'quads_glutes' || focus === 'glutes_hamstrings' || focus === 'cardio_stride';
+  const limeCalfNear = focus === 'calves' || focus === 'cardio_stride';
+  const limeTorso =
+    focus === 'core' ||
+    focus === 'chest_arms' ||
+    focus === 'back_lats' ||
+    focus === 'spine_flow' ||
+    focus === 'glutes_hamstrings';
 
-      case 'dead_bug':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <circle cx="52" cy="79" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="60" y1="83" x2="112" y2="83" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            {/* Stationary arm & knee */}
-            <line x1="70" y1="81" x2="70" y2="48" stroke="#6B7280" strokeWidth="3.5" strokeLinecap="round" />
-            <polyline points="112,83 112,56 134,56" fill="none" stroke="#6B7280" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Animated opposite arm */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? { d: ['M70 81 L70 46', 'M70 81 L34 68', 'M70 81 L34 68', 'M70 81 L70 46'] }
-                  : { d: 'M70 81 L34 68' }
-              }
-              transition={loopTransition}
-            />
-            {/* Animated opposite leg */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M112 83 L112 56 L134 56',
-                        'M112 83 L136 78 L160 74',
-                        'M112 83 L136 78 L160 74',
-                        'M112 83 L112 56 L134 56',
-                      ],
-                    }
-                  : { d: 'M112 83 L136 78 L160 74' }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
+  const limeGlowAlpha = (0.38 + effort * 0.62).toFixed(2);
+  const nearLimbFill = `url(#nearLimb-${uid})`;
+  const farLimbFill = '#2D3440';
+  const farLimbStroke = '#454E5E';
+  const nearLimbStroke = '#E2E8F0';
+  const limeFill = `url(#limeMuscle-${uid})`;
 
-      case 'pike_pushup':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <motion.path
-              fill="none"
-              stroke="#E5E7EB"
-              strokeWidth="4.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M52 86 L94 28 L128 60',
-                        'M52 86 L98 40 L138 74',
-                        'M52 86 L98 40 L138 74',
-                        'M52 86 L94 28 L128 60',
-                      ],
-                    }
-                  : { d: 'M52 86 L94 28 L128 60' }
-              }
-              transition={loopTransition}
-            />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M124 56 L130 72 L134 87',
-                        'M134 70 L120 74 L134 87',
-                        'M134 70 L120 74 L134 87',
-                        'M124 56 L130 72 L134 87',
-                      ],
-                    }
-                  : { d: 'M124 56 L130 72 L134 87' }
-              }
-              transition={loopTransition}
-            />
-            <motion.circle
-              r="7"
-              fill="#101216"
-              stroke="#E5E7EB"
-              strokeWidth="3"
-              animate={
-                isAnimating
-                  ? { cx: [118, 146, 146, 118], cy: [64, 80, 80, 64] }
-                  : { cx: 118, cy: 64 }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
+  const renderShoe = (ankle: Vec2, toe: Vec2, isNear: boolean, activeCalf = false) => (
+    <path
+      d={buildTaperedLimbPath(ankle, toe, isNear ? 3.1 : 2.7, isNear ? 2.1 : 1.8)}
+      fill={activeCalf ? '#9FE823' : isNear ? '#181C24' : '#14171D'}
+      stroke={activeCalf ? '#D4FF94' : isNear ? '#CBD5E1' : '#3E4654'}
+      strokeWidth={isNear ? 1.1 : 0.8}
+    />
+  );
 
-      case 'lunge':
-        return (
-          <>
-            <line x1="20" y1="90" x2="180" y2="90" stroke="#262C38" strokeWidth="2" />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M98 48 L106 68 L112 88',
-                        'M96 62 L128 62 L128 88',
-                        'M96 62 L128 62 L128 88',
-                        'M98 48 L106 68 L112 88',
-                      ],
-                    }
-                  : { d: 'M96 60 L128 62 L128 88' }
-              }
-              transition={loopTransition}
-            />
-            <motion.path
-              fill="none"
-              stroke="#9CA3AF"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M98 48 L92 68 L88 88',
-                        'M96 62 L74 82 L58 88',
-                        'M96 62 L74 82 L58 88',
-                        'M98 48 L92 68 L88 88',
-                      ],
-                    }
-                  : { d: 'M96 60 L74 82 L58 88' }
-              }
-              transition={loopTransition}
-            />
-            <motion.line
-              stroke="#E5E7EB"
-              strokeWidth="4.8"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? { x1: [98, 96, 96, 98], y1: [48, 62, 62, 48], x2: [98, 96, 96, 98], y2: [24, 36, 36, 24] }
-                  : { x1: 96, y1: 60, x2: 96, y2: 34 }
-              }
-              transition={loopTransition}
-            />
-            <motion.circle
-              r="7.5"
-              fill="#101216"
-              stroke="#E5E7EB"
-              strokeWidth="3"
-              animate={
-                isAnimating
-                  ? { cx: [98, 96, 96, 98], cy: [15, 27, 27, 15] }
-                  : { cx: 96, cy: 25 }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
-
-      case 'bicep_curl':
-        return (
-          <>
-            <circle cx="96" cy="22" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="96" y1="30" x2="96" y2="74" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M96 40 L96 62 L120 74',
-                        'M96 40 L96 62 L124 44',
-                        'M96 40 L96 62 L124 44',
-                        'M96 40 L96 62 L120 74',
-                      ],
-                    }
-                  : { d: 'M96 40 L96 62 L124 46' }
-              }
-              transition={loopTransition}
-            />
-            <motion.path
-              fill="none"
-              stroke="#9CA3AF"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M96 40 L114 58 L120 74',
-                        'M96 40 L118 42 L124 44',
-                        'M96 40 L118 42 L124 44',
-                        'M96 40 L114 58 L120 74',
-                      ],
-                    }
-                  : { d: 'M96 40 L118 44 L124 46' }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
-
-      case 'hip_hinge':
-        return (
-          <>
-            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
-            {/* Standing leg */}
-            <line x1="100" y1="48" x2="100" y2="88" stroke="#A3E635" strokeWidth="4.2" strokeLinecap="round" />
-            {/* Rotating torso + back leg T-balance */}
-            <motion.g
-              style={{ transformOrigin: '100px 48px' }}
-              animate={isAnimating ? { rotate: [0, 82, 82, 0] } : { rotate: 82 }}
-              transition={loopTransition}
-            >
-              <line x1="100" y1="18" x2="100" y2="82" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-              <circle cx="100" cy="11" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            </motion.g>
-          </>
-        );
-
-      case 'side_plank':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <polyline points="128,50 128,86 148,86" fill="none" stroke="#E5E7EB" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" />
-            <line x1="46" y1="86" x2="136" y2="46" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
-            <circle cx="146" cy="41" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            {/* Isometric core tension pulse */}
-            <motion.circle
-              cx="94"
-              cy="64"
-              r="6"
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="2"
-              animate={isAnimating ? { scale: [0.8, 1.9], opacity: [0.8, 0] } : { scale: 1, opacity: 0.5 }}
-              transition={loopTransition}
-            />
-          </>
-        );
-
-      case 'ytw_raise':
-        return (
-          <>
-            <circle cx="100" cy="24" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="100" y1="32" x2="100" y2="84" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            {/* Morphs smoothly through Y -> T -> W */}
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M64 18 L82 32 L100 46 L118 32 L136 18',
-                        'M56 46 L78 46 L100 46 L122 46 L144 46',
-                        'M68 32 L78 58 L100 46 L122 58 L132 32',
-                        'M64 18 L82 32 L100 46 L118 32 L136 18',
-                      ],
-                    }
-                  : { d: 'M64 18 L82 32 L100 46 L118 32 L136 18' }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
-
-      case 'pullup':
-        return (
-          <>
-            <line x1="36" y1="16" x2="164" y2="16" stroke="#6B7280" strokeWidth="4.5" strokeLinecap="round" />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M76 16 L80 34 L100 48 L120 34 L124 16',
-                        'M76 16 L66 36 L100 28 L134 36 L124 16',
-                        'M76 16 L66 36 L100 28 L134 36 L124 16',
-                        'M76 16 L80 34 L100 48 L120 34 L124 16',
-                      ],
-                    }
-                  : { d: 'M76 16 L68 36 L100 32 L132 36 L124 16' }
-              }
-              transition={loopTransition}
-            />
-            <motion.g
-              animate={isAnimating ? { y: [0, -20, -20, 0] } : { y: -12 }}
-              transition={loopTransition}
-            >
-              <circle cx="100" cy="36" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-              <line x1="100" y1="44" x2="100" y2="88" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            </motion.g>
-          </>
-        );
-
-      case 'hollow_hold':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <motion.g
-              style={{ transformOrigin: '100px 84px' }}
-              animate={isAnimating ? { rotate: [-2.5, 2.5, -2.5] } : { rotate: 0 }}
-              transition={loopTransition}
-            >
-              <path d="M40 60 Q100 94 160 62" fill="none" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
-              <circle cx="56" cy="64" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            </motion.g>
-          </>
-        );
-
-      case 'l_sit':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <line x1="88" y1="44" x2="88" y2="87" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
-            <motion.g
-              animate={isAnimating ? { y: [0, -3, 0] } : { y: 0 }}
-              transition={loopTransition}
-            >
-              <circle cx="88" cy="26" r="7" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-              <polyline points="88,34 88,64 144,64" fill="none" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round" />
-            </motion.g>
-          </>
-        );
-
-      case 'handstand':
-        return (
-          <>
-            <line x1="142" y1="10" x2="142" y2="90" stroke="#262C38" strokeWidth="3" />
-            <line x1="16" y1="90" x2="164" y2="90" stroke="#262C38" strokeWidth="2" />
-            <motion.g
-              style={{ transformOrigin: '124px 88px' }}
-              animate={isAnimating ? { rotate: [0, 3, -1, 0] } : { rotate: 0 }}
-              transition={loopTransition}
-            >
-              <line x1="124" y1="88" x2="135" y2="18" stroke="#A3E635" strokeWidth="4.8" strokeLinecap="round" />
-              <circle cx="118" cy="70" r="6.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            </motion.g>
-          </>
-        );
-
-      case 'cardio':
-        return (
-          <>
-            <line x1="16" y1="90" x2="184" y2="90" stroke="#262C38" strokeWidth="2" />
-            <circle cx="104" cy="22" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-            <line x1="102" y1="30" x2="96" y2="56" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M96 56 L116 70 L126 88',
-                        'M96 56 L82 72 L70 86',
-                        'M96 56 L116 70 L126 88',
-                      ],
-                    }
-                  : { d: 'M96 56 L116 70 L126 88' }
-              }
-              transition={loopTransition}
-            />
-            <motion.path
-              fill="none"
-              stroke="#9CA3AF"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M96 56 L82 72 L70 86',
-                        'M96 56 L116 70 L126 88',
-                        'M96 56 L82 72 L70 86',
-                      ],
-                    }
-                  : { d: 'M96 56 L82 72 L70 86' }
-              }
-              transition={loopTransition}
-            />
-          </>
-        );
-
-      case 'mobility':
-        return (
-          <>
-            <line x1="16" y1="88" x2="184" y2="88" stroke="#262C38" strokeWidth="2" />
-            <motion.path
-              fill="none"
-              stroke="#A3E635"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              animate={
-                isAnimating
-                  ? {
-                      d: [
-                        'M58 62 Q100 32 142 62',
-                        'M58 62 Q100 84 142 62',
-                        'M58 62 Q100 32 142 62',
-                      ],
-                    }
-                  : { d: 'M58 62 Q100 36 142 62' }
-              }
-              transition={loopTransition}
-            />
-            <line x1="58" y1="62" x2="58" y2="86" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
-            <line x1="142" y1="62" x2="142" y2="86" stroke="#E5E7EB" strokeWidth="4" strokeLinecap="round" />
-            <circle cx="152" cy="58" r="6.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-          </>
-        );
-
-      case 'calf_raise':
-      default:
-        return (
-          <>
-            <line x1="24" y1="90" x2="176" y2="90" stroke="#262C38" strokeWidth="2" />
-            <motion.g
-              animate={isAnimating ? { y: [0, -10, -10, 0] } : { y: -6 }}
-              transition={loopTransition}
-            >
-              <circle cx="100" cy="26" r="7.5" fill="#101216" stroke="#E5E7EB" strokeWidth="3" />
-              <line x1="100" y1="34" x2="100" y2="78" stroke="#E5E7EB" strokeWidth="4.8" strokeLinecap="round" />
-              <line x1="100" y1="78" x2="110" y2="88" stroke="#A3E635" strokeWidth="4.2" strokeLinecap="round" />
-            </motion.g>
-          </>
-        );
-    }
-  };
+  // Active core/chest/back glow overlay inside torso
+  const torsoCenter: Vec2 = pose.spineMid ?? [
+    (pose.shoulderNear[0] + pose.hipNear[0]) / 2,
+    (pose.shoulderNear[1] + pose.hipNear[1]) / 2,
+  ];
+  const gluteCenter: Vec2 = [
+    (pose.hipNear[0] + pose.kneeNear[0]) * 0.25 + pose.hipNear[0] * 0.5,
+    (pose.hipNear[1] + pose.kneeNear[1]) * 0.25 + pose.hipNear[1] * 0.5,
+  ];
 
   return (
     <div
-      className={`relative flex flex-col justify-between rounded-2xl bg-[#0F1216] border border-[#242A35] overflow-hidden ${className}`}
+      ref={containerRef}
+      className={`relative flex flex-col justify-between rounded-2xl bg-[#07090C] border border-[#262930] overflow-hidden select-none ${className}`}
     >
-      {/* Top live tempo cue pill */}
-      {interactive && (
-        <div className="flex items-center justify-between gap-2 px-3 pt-2.5 z-10">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#BEF264] bg-[#A3E635]/10 border border-[#A3E635]/25 px-2 py-0.5 rounded-full">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isAnimating ? 'bg-[#A3E635] animate-pulse' : 'bg-[#6B7280]'
-              }`}
-            />
-            {meta.phases[phaseIdx]}
-          </span>
+      {/* Ambient Radial Studio Spotlight Backdrop */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(62% 58% at 50% 48%, rgba(159,232,35,0.11) 0%, rgba(18,20,24,0.35) 56%, rgba(6,7,9,0.92) 100%)',
+        }}
+        aria-hidden="true"
+      />
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleToggleVoicePacer}
-              aria-label={voicePacerOn ? 'Stop voice tempo pacer' : 'Start voice tempo pacer'}
-              title="Spoken tempo pacer (e.g. Down 2, Pause, Press)"
-              className={`pressable px-2 py-1 rounded-lg text-[10px] font-mono font-semibold border inline-flex items-center gap-1 ${
-                voicePacerOn
-                  ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
-                  : 'bg-[#171B22] border-[#262C38] text-[#D1D5DB] hover:border-[#373E4D]'
-              }`}
-            >
-              {voicePacerOn ? (
-                <Volume2 className="w-3 h-3" />
-              ) : (
-                <VolumeX className="w-3 h-3 text-[#9CA3AF]" />
-              )}
-              <span>Voice</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSlowMo((s) => !s)}
-              className={`pressable px-2 py-1 rounded-lg text-[10px] font-mono font-semibold border ${
-                slowMo
-                  ? 'bg-[#A3E635]/15 border-[#A3E635]/40 text-[#BEF264]'
-                  : 'bg-[#171B22] border-[#262C38] text-[#9CA3AF]'
-              }`}
-              title="Toggle slow-motion form speed"
-            >
-              {slowMo ? '0.5×' : '1×'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPlaying((p) => {
-                  if (p) stopVoiceCoach();
-                  return !p;
-                });
-              }}
-              aria-label={playing ? 'Pause form animation' : 'Play form animation'}
-              className="pressable w-7 h-7 rounded-lg bg-[#171B22] border border-[#262C38] flex items-center justify-center text-[#E5E7EB]"
-            >
-              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-            </button>
+      {/* Interactive Studio Top Bar (Clean Single-Line Phase Pill + Compact Unified Controls) */}
+      {interactive && (
+        <div className="relative z-10 px-3 pt-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 min-w-0 max-w-[60%] text-[10px] font-mono font-semibold uppercase tracking-[0.11em] text-[#D4FF94] bg-[#213600]/80 border border-[#9FE823]/35 px-2.5 py-1 rounded-full">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isAnimating
+                    ? 'bg-[#9FE823] shadow-[0_0_8px_#9FE823] animate-pulse'
+                    : 'bg-[#71717A]'
+                }`}
+              />
+              <span className="truncate whitespace-nowrap">{meta.phases[phaseIdx]}</span>
+            </span>
+
+            {/* Unified Obsidian Segmented Controls */}
+            <div className="inline-flex items-center shrink-0 rounded-full bg-[#0C0E12]/95 border border-[#262930] p-0.5 gap-0.5">
+              <button
+                type="button"
+                onClick={handleToggleVoicePacer}
+                aria-label={voicePacerOn ? 'Stop voice tempo pacer' : 'Start voice tempo pacer'}
+                title="Spoken tempo pacer"
+                className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition-colors ${
+                  voicePacerOn
+                    ? 'bg-[#9FE823] text-[#090A0C]'
+                    : 'text-[#A5A5AA] hover:text-white'
+                }`}
+              >
+                {voicePacerOn ? (
+                  <Volume2 className="w-3 h-3" />
+                ) : (
+                  <VolumeX className="w-3 h-3" />
+                )}
+                <span className="hidden xs:inline sm:inline">Voice</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlowMo((s) => !s)}
+                title="Toggle 0.5x slow-motion form speed"
+                className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold transition-colors ${
+                  slowMo
+                    ? 'bg-[#213600] text-[#9FE823]'
+                    : 'text-[#A5A5AA] hover:text-white'
+                }`}
+              >
+                {slowMo ? '0.5×' : '1×'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying((p) => {
+                    if (p) stopVoiceCoach();
+                    return !p;
+                  });
+                }}
+                aria-label={playing ? 'Pause form animation' : 'Play form animation'}
+                className="pressable w-6 h-6 rounded-full flex items-center justify-center text-[#D1D5DB] hover:bg-[#1E2229] hover:text-white"
+              >
+                {playing ? (
+                  <Pause className="w-3 h-3" />
+                ) : (
+                  <Play className="w-3 h-3 fill-current translate-x-[0.5px]" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* 3-Segment Hairline Live Tempo Phase Bar */}
+          <div className="grid grid-cols-3 gap-1" aria-hidden="true">
+            {meta.phases.map((_, i) => {
+              const segStart = i / meta.phases.length;
+              const segSpan = 1 / meta.phases.length;
+              const fillPct =
+                progress >= segStart + segSpan
+                  ? 100
+                  : progress <= segStart
+                    ? 0
+                    : Math.round(((progress - segStart) / segSpan) * 100);
+              return (
+                <div
+                  key={i}
+                  className="h-[2px] rounded-full bg-[#1E2229] overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-full bg-[#9FE823]"
+                    style={{ width: `${reduced ? (i === 0 ? 100 : 0) : fillPct}%` }}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Animated SVG Canvas */}
-      <div className="flex-1 flex items-center justify-center px-3 py-1">
-        <svg viewBox="0 0 200 100" className="w-full h-full max-h-[120px] max-w-[240px]">
-          {renderAnimatedPose()}
+      {/* Sculpted 2.5D Anatomical Athlete Studio SVG */}
+      <div className="relative z-10 flex-1 flex items-center justify-center px-2 py-0.5 min-h-0">
+        <svg
+          viewBox="0 0 240 136"
+          className={`w-full h-full ${interactive ? 'max-h-[154px]' : 'max-h-[118px]'} max-w-[276px]`}
+          role="img"
+          aria-label={`${exerciseName ?? kind} animated biomechanical demonstration`}
+        >
+          <defs>
+            <linearGradient id={`nearLimb-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#F1F5F9" />
+              <stop offset="55%" stopColor="#CBD5E1" />
+              <stop offset="100%" stopColor="#7C8798" />
+            </linearGradient>
+            <linearGradient id={`torsoGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#2A313D" />
+              <stop offset="55%" stopColor="#171B22" />
+              <stop offset="100%" stopColor="#0E1117" />
+            </linearGradient>
+            <linearGradient id={`limeMuscle-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#D4FF94" />
+              <stop offset="50%" stopColor="#9FE823" />
+              <stop offset="100%" stopColor="#65A30D" />
+            </linearGradient>
+            <radialGradient id={`floorGlow-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#9FE823" stopOpacity="0.28" />
+              <stop offset="65%" stopColor="#9FE823" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#9FE823" stopOpacity="0" />
+            </radialGradient>
+            <filter id={`limeBloom-${uid}`} x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="2.6" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {/* Subtle Architectural Studio Telemetry Grid */}
+          <g opacity="0.16" stroke="#4A4E57" strokeWidth="0.6">
+            <line x1="20" y1="38" x2="220" y2="38" strokeDasharray="2 6" />
+            <line x1="20" y1="76" x2="220" y2="76" strokeDasharray="2 6" />
+            <line x1="120" y1="12" x2="120" y2="114" strokeDasharray="2 6" />
+          </g>
+
+          {/* Studio Floor / Mat / Bar / Wall Props */}
+          <ellipse
+            cx={centerX}
+            cy="115"
+            rx={shadowRx + 24}
+            ry="8"
+            fill={`url(#floorGlow-${uid})`}
+          />
+          <line
+            x1="18"
+            y1="115"
+            x2="222"
+            y2="115"
+            stroke="#262930"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+
+          {rig.prop === 'mat' && (
+            <rect
+              x="34"
+              y="112.5"
+              width="172"
+              height="4"
+              rx="2"
+              fill="#161A22"
+              stroke="#333B4A"
+              strokeWidth="0.9"
+            />
+          )}
+
+          {rig.prop === 'wall' && (
+            <g>
+              <rect
+                x="166"
+                y="10"
+                width="10"
+                height="105"
+                rx="2"
+                fill="#16191E"
+                stroke="#2F3542"
+                strokeWidth="1"
+              />
+              <line x1="166" y1="10" x2="166" y2="115" stroke="#9FE823" strokeWidth="1" opacity="0.35" />
+            </g>
+          )}
+
+          {rig.prop === 'bar' && (
+            <g>
+              <line x1="54" y1="22" x2="186" y2="22" stroke="#525B6B" strokeWidth="5.5" strokeLinecap="round" />
+              <line x1="56" y1="20.5" x2="184" y2="20.5" stroke="#CBD5E1" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+              <line x1="82" y1="24" x2="158" y2="24" stroke="#9FE823" strokeWidth="1" opacity="0.45" />
+            </g>
+          )}
+
+          {/* Dynamic Center-of-Mass Soft Ground Shadow */}
+          {rig.prop !== 'bar' && (
+            <ellipse
+              cx={centerX}
+              cy="115"
+              rx={shadowRx}
+              ry="3.6"
+              fill="#000000"
+              opacity={shadowOpacity}
+            />
+          )}
+
+          {/* Subtle Biomechanical Motion Trajectory Cue */}
+          {rig.motionArc && (
+            <path
+              d={rig.motionArc}
+              fill="none"
+              stroke="#9FE823"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray="3 3"
+              opacity={0.35 + effort * 0.45}
+            />
+          )}
+
+          {/* LAYER 1: FAR-SIDE LIMBS (2.5D Depth Occlusion in Smoked Graphite) */}
+          <g>
+            {/* Far Leg: Thigh + Calf + Athletic Shoe */}
+            <path
+              d={buildTaperedLimbPath(pose.hipFar, pose.kneeFar, 5.4, 3.8)}
+              fill={farLimbFill}
+              stroke={farLimbStroke}
+              strokeWidth="0.9"
+            />
+            <path
+              d={buildTaperedLimbPath(pose.kneeFar, pose.ankleFar, 3.7, 2.3)}
+              fill={farLimbFill}
+              stroke={farLimbStroke}
+              strokeWidth="0.9"
+            />
+            {renderShoe(pose.ankleFar, pose.toeFar, false)}
+
+            {/* Far Arm: Upper Arm + Forearm + Hand */}
+            <path
+              d={buildTaperedLimbPath(pose.shoulderFar, pose.elbowFar, 4.0, 2.9)}
+              fill={farLimbFill}
+              stroke={farLimbStroke}
+              strokeWidth="0.9"
+            />
+            <path
+              d={buildTaperedLimbPath(pose.elbowFar, pose.wristFar, 2.9, 2.0)}
+              fill={farLimbFill}
+              stroke={farLimbStroke}
+              strokeWidth="0.9"
+            />
+            <circle cx={pose.wristFar[0]} cy={pose.wristFar[1]} r="2.3" fill="#454E5E" />
+          </g>
+
+          {/* LAYER 2: SCULPTED ATHLETIC TORSO + NECK + HEAD */}
+          <g>
+            {/* Seamless Neck & Upper Trap Connector from shoulder midpoint to head */}
+            <path
+              d={buildTaperedLimbPath(
+                [
+                  (pose.shoulderNear[0] + pose.shoulderFar[0]) / 2,
+                  (pose.shoulderNear[1] + pose.shoulderFar[1]) / 2,
+                ],
+                pose.head,
+                4.2,
+                3.2
+              )}
+              fill="#1F2530"
+              stroke="#7A8699"
+              strokeWidth="0.9"
+            />
+
+            {/* Sculpted Anatomical Torso */}
+            <path
+              d={buildTorsoPath(pose, rig.frontView)}
+              fill={`url(#torsoGrad-${uid})`}
+              stroke="#CBD5E1"
+              strokeWidth="1.25"
+              strokeLinejoin="round"
+            />
+
+            {/* Active Torso Muscle Bloom (Core / Chest / Back / Glutes / Spine) */}
+            {limeTorso && (
+              <g filter={`url(#limeBloom-${uid})`} opacity={limeGlowAlpha}>
+                {focus === 'glutes_hamstrings' ? (
+                  <ellipse
+                    cx={gluteCenter[0]}
+                    cy={gluteCenter[1]}
+                    rx="7.5"
+                    ry="5.5"
+                    fill={limeFill}
+                  />
+                ) : focus === 'spine_flow' && pose.spineMid ? (
+                  <path
+                    d={`M ${pose.shoulderNear[0]} ${pose.shoulderNear[1]} Q ${pose.spineMid[0]} ${pose.spineMid[1]} ${pose.hipNear[0]} ${pose.hipNear[1]}`}
+                    fill="none"
+                    stroke="#9FE823"
+                    strokeWidth="3.6"
+                    strokeLinecap="round"
+                  />
+                ) : (
+                  <ellipse
+                    cx={torsoCenter[0]}
+                    cy={torsoCenter[1]}
+                    rx={rig.frontView ? 9.5 : 5.6}
+                    ry={rig.frontView ? 11 : 9.5}
+                    fill={limeFill}
+                  />
+                )}
+              </g>
+            )}
+
+            {/* Isometric Core Tension Pulse Ring */}
+            {rig.isometric && (
+              <circle
+                cx={torsoCenter[0]}
+                cy={torsoCenter[1]}
+                r={10 + effort * 7}
+                fill="none"
+                stroke="#9FE823"
+                strokeWidth="1.2"
+                opacity={Math.max(0.12, (1 - effort) * 0.65)}
+              />
+            )}
+
+            {/* Sculpted Head with Studio Rim Highlight */}
+            <circle
+              cx={pose.head[0]}
+              cy={pose.head[1]}
+              r="8.2"
+              fill="#151921"
+              stroke="#E2E8F0"
+              strokeWidth="1.6"
+            />
+            <path
+              d={`M ${(pose.head[0] - 4.8).toFixed(1)} ${(pose.head[1] - 4.4).toFixed(1)} A 6.2 6.2 0 0 1 ${(pose.head[0] + 4.4).toFixed(1)} ${(pose.head[1] - 4.8).toFixed(1)}`}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+          </g>
+
+          {/* LAYER 3: NEAR-SIDE LIMBS (Brushed Platinum + Pulsing Electric Lime Prime Movers) */}
+          <g>
+            {/* Near Thigh (Quads / Hamstrings / Stride) */}
+            <path
+              d={buildTaperedLimbPath(pose.hipNear, pose.kneeNear, 6.0, 4.1)}
+              fill={limeThighNear ? limeFill : nearLimbFill}
+              stroke={limeThighNear ? '#D4FF94' : nearLimbStroke}
+              strokeWidth="1.15"
+              filter={limeThighNear ? `url(#limeBloom-${uid})` : undefined}
+              opacity={limeThighNear ? 0.85 + effort * 0.15 : 1}
+            />
+            {/* Near Calf */}
+            <path
+              d={buildTaperedLimbPath(pose.kneeNear, pose.ankleNear, 4.1, 2.5)}
+              fill={limeCalfNear ? limeFill : nearLimbFill}
+              stroke={limeCalfNear ? '#D4FF94' : nearLimbStroke}
+              strokeWidth="1.1"
+              filter={limeCalfNear ? `url(#limeBloom-${uid})` : undefined}
+            />
+            {renderShoe(pose.ankleNear, pose.toeNear, true, limeCalfNear)}
+
+            {/* Knee Joint Metallic Node */}
+            <circle
+              cx={pose.kneeNear[0]}
+              cy={pose.kneeNear[1]}
+              r="2.4"
+              fill={limeThighNear || limeCalfNear ? '#9FE823' : '#F8FAFC'}
+              stroke="#090A0C"
+              strokeWidth="1"
+            />
+
+            {/* Near Upper Arm (Deltoid / Bicep / Tricep / Lat Pull) */}
+            <path
+              d={buildTaperedLimbPath(pose.shoulderNear, pose.elbowNear, 4.5, 3.2)}
+              fill={limeUpperArmNear ? limeFill : nearLimbFill}
+              stroke={limeUpperArmNear ? '#D4FF94' : nearLimbStroke}
+              strokeWidth="1.15"
+              filter={limeUpperArmNear ? `url(#limeBloom-${uid})` : undefined}
+              opacity={limeUpperArmNear ? 0.85 + effort * 0.15 : 1}
+            />
+            {/* Near Forearm */}
+            <path
+              d={buildTaperedLimbPath(pose.elbowNear, pose.wristNear, 3.1, 2.1)}
+              fill={limeForearmNear ? limeFill : nearLimbFill}
+              stroke={limeForearmNear ? '#D4FF94' : nearLimbStroke}
+              strokeWidth="1.05"
+            />
+            {/* Hand Grip */}
+            <circle
+              cx={pose.wristNear[0]}
+              cy={pose.wristNear[1]}
+              r="2.7"
+              fill={limeForearmNear ? '#D4FF94' : '#E2E8F0'}
+              stroke="#090A0C"
+              strokeWidth="0.9"
+            />
+
+            {/* Shoulder Joint Anchor Glow */}
+            <circle
+              cx={pose.shoulderNear[0]}
+              cy={pose.shoulderNear[1]}
+              r={focus === 'shoulders' || focus === 'chest_arms' ? 3.5 : 2.6}
+              fill={
+                focus === 'shoulders' || focus === 'chest_arms' || focus === 'back_lats'
+                  ? '#9FE823'
+                  : '#E2E8F0'
+              }
+              stroke="#090A0C"
+              strokeWidth="1"
+            />
+          </g>
         </svg>
+
+        {/* Compact Muscle Focus Tag on Non-Interactive Exercise Library Cards */}
+        {!interactive && (
+          <span className="pointer-events-none absolute bottom-2 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#090A0C]/85 border border-[#262930] px-2 py-0.5 text-[9px] font-mono font-semibold uppercase tracking-[0.12em] text-[#D4FF94]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#9FE823]" />
+            {rig.muscleBadge}
+          </span>
+        )}
       </div>
 
-      {/* Bottom tempo strip (tap to hear spoken tempo guide) & optional real video link */}
+      {/* Interactive Bottom Tempo Strip & Optional Form Video Link */}
       {interactive && (
-        <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1 border-t border-[#1D222C] bg-[#12151B]/80">
+        <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2 border-t border-[#262930]/80 bg-[#0B0D11]/90">
           <button
             type="button"
             onClick={() => speakCoach(meta.spokenIntro, { interrupt: true, force: true })}
-            className="pressable text-[10px] font-mono text-[#9CA3AF] hover:text-[#BEF264] truncate text-left inline-flex items-center gap-1"
+            className="pressable min-w-0 text-[10px] font-mono text-[#A5A5AA] hover:text-[#D4FF94] truncate text-left inline-flex items-center gap-1.5"
             title="Tap to hear tempo coaching cue"
           >
-            <Volume2 className="w-3 h-3 shrink-0 text-[#A3E635]" />
+            <Volume2 className="w-3 h-3 shrink-0 text-[#9FE823]" />
             <span className="truncate">{meta.label}</span>
           </button>
           {videoUrl && (
@@ -864,7 +692,7 @@ export const ExerciseIllustration: React.FC<Props> = ({
               href={videoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="pressable shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold text-[#A3E635] hover:text-[#BEF264]"
+              className="pressable shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold text-[#9FE823] hover:text-[#D4FF94]"
             >
               Form Video <ExternalLink className="w-3 h-3" />
             </a>

@@ -113,19 +113,19 @@ export const OnboardingPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E1013] text-[#F3F4F6] flex flex-col items-center justify-center px-4 py-8">
+    <div className="min-h-screen bg-[#090A0C] text-white flex flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-2xl space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Activity className="w-5 h-5 text-[#A3E635]" />
-            <span className="font-display font-bold text-xl uppercase tracking-wider">
-              Calisthenics 365
+            <Activity className="w-5 h-5 text-[#9FE823]" />
+            <span className="font-display font-extrabold text-xl tracking-tight">
+              Calisthenics <span className="text-[#9FE823]">365</span>
             </span>
           </div>
           <Badge tone="lime">Step {step} of 2</Badge>
         </div>
 
-        <Card className="p-5 sm:p-7 space-y-5 border-[#2C3342]">
+        <Card className="p-5 sm:p-7 space-y-5 border-[#262930]">
           {step === 1 ? (
             <>
               <div>
@@ -234,7 +234,7 @@ export const OnboardingPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-bold text-sm px-6"
+                  className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full text-sm px-6"
                 >
                   Next: Choose Challenge <ArrowRight className="w-4 h-4" />
                 </button>
@@ -334,7 +334,7 @@ export const OnboardingPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F242D] px-4 text-sm font-medium text-[#E5E7EB]"
+                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] border border-[#262930] px-5 text-sm font-medium text-white"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back
                 </button>
@@ -342,7 +342,7 @@ export const OnboardingPage: React.FC = () => {
                   type="button"
                   disabled={saving}
                   onClick={handleFinish}
-                  className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-bold text-sm px-6"
+                  className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full text-sm px-6"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {saving ? 'Building Plan...' : 'Launch My Plan'}

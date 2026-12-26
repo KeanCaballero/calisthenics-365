@@ -161,5 +161,12 @@ export async function resetLocalDatabaseForNewUser(
       await db.profile.put(nextProfile);
     }
   );
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('cali365_active_workout_draft_v1');
+    } catch {
+      // ignore storage access errors
+    }
+  }
   return nextProfile;
 }

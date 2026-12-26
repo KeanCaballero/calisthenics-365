@@ -1,6 +1,141 @@
 import type { IllustrationKey } from '../types';
 
 const VOICE_STORAGE_KEY = 'cali365_voice_coach_enabled';
+const VOICE_PRESET_KEY = 'cali365_voice_coach_preset';
+const VOICE_URI_KEY = 'cali365_voice_coach_system_uri';
+const VOICE_SPEED_KEY = 'cali365_voice_coach_speed';
+
+export type CoachVoicePresetId =
+  | 'aria-coach'
+  | 'marcus-pro'
+  | 'sergeant-steel'
+  | 'maya-calm'
+  | 'oliver-uk'
+  | 'pulse-fast';
+
+export interface CoachVoicePreset {
+  id: CoachVoicePresetId;
+  name: string;
+  role: string;
+  description: string;
+  rate: number;
+  pitch: number;
+  sampleLine: string;
+  /** Ordered preference patterns to match the closest real browser/OS voice */
+  voicePatterns: RegExp[];
+}
+
+export const COACH_VOICE_PRESETS: CoachVoicePreset[] = [
+  {
+    id: 'aria-coach',
+    name: 'Coach Aria',
+    role: 'Studio Crisp · Female',
+    description: 'Clear, natural studio pacing for daily workouts and tempo reps.',
+    rate: 1.02,
+    pitch: 1.04,
+    sampleLine: 'Coach Aria ready. Control the descent, pause cleanly, and press with power.',
+    voicePatterns: [
+      /Microsoft Aria/i,
+      /Microsoft Jenny/i,
+      /Google US English/i,
+      /Samantha/i,
+      /Microsoft Zira/i,
+      /Karen/i,
+      /Victoria/i,
+      /en[-_]US/i,
+    ],
+  },
+  {
+    id: 'marcus-pro',
+    name: 'Coach Marcus',
+    role: 'Athletic Drive · Male',
+    description: 'Confident, grounded male coach with sharp athletic delivery.',
+    rate: 1.04,
+    pitch: 0.92,
+    sampleLine: 'Coach Marcus on deck. Lock your core, drive through every clean rep.',
+    voicePatterns: [
+      /Microsoft Guy/i,
+      /Microsoft Christopher/i,
+      /Microsoft Eric/i,
+      /Microsoft Steffan/i,
+      /Google UK English Male/i,
+      /Microsoft David/i,
+      /Microsoft Mark/i,
+      /Alex/i,
+      /Daniel/i,
+    ],
+  },
+  {
+    id: 'sergeant-steel',
+    name: 'Sgt. Steel',
+    role: 'High-Energy Drill',
+    description: 'Commanding, punchy cadence built for Hard and Max intensity days.',
+    rate: 1.12,
+    pitch: 0.82,
+    sampleLine: 'No shortcuts! Two seconds down, lock out hard, own every single rep!',
+    voicePatterns: [
+      /Microsoft David/i,
+      /Microsoft Mark/i,
+      /Microsoft Guy/i,
+      /Google UK English Male/i,
+      /Daniel/i,
+      /Fred/i,
+    ],
+  },
+  {
+    id: 'maya-calm',
+    name: 'Maya Zen',
+    role: 'Calm Mobility & Focus',
+    description: 'Measured, breath-led guidance ideal for mobility, holds, and recovery.',
+    rate: 0.9,
+    pitch: 0.98,
+    sampleLine: 'Breathe in smoothly, hold your alignment, and move with steady control.',
+    voicePatterns: [
+      /Microsoft Jenny/i,
+      /Microsoft Michelle/i,
+      /Microsoft Hazel/i,
+      /Samantha/i,
+      /Microsoft Aria/i,
+      /Google UK English Female/i,
+      /Microsoft Zira/i,
+    ],
+  },
+  {
+    id: 'oliver-uk',
+    name: 'Coach Oliver',
+    role: 'British Precision',
+    description: 'Clean British studio cadence with crisp countdown articulation.',
+    rate: 1.0,
+    pitch: 0.95,
+    sampleLine: 'Right then — steady tempo, elbows tucked, three, two, one, press.',
+    voicePatterns: [
+      /Google UK English Male/i,
+      /Microsoft George/i,
+      /Microsoft Ryan/i,
+      /Microsoft Libby/i,
+      /Google UK English Female/i,
+      /Daniel/i,
+      /en[-_]GB/i,
+    ],
+  },
+  {
+    id: 'pulse-fast',
+    name: 'Pulse Pro',
+    role: 'Fast Tempo Pacer',
+    description: 'Brisk, high-tempo cues for circuits, cardio cadence, and rest timers.',
+    rate: 1.16,
+    pitch: 1.08,
+    sampleLine: 'Stay sharp! Ten seconds left — shake it out, get set, three, two, one, go!',
+    voicePatterns: [
+      /Google US English/i,
+      /Microsoft Ana/i,
+      /Microsoft Aria/i,
+      /Microsoft Zira/i,
+      /Samantha/i,
+      /en[-_]US/i,
+    ],
+  },
+];
 
 export interface TempoVoiceProfile {
   label: string;
@@ -16,127 +151,145 @@ export const EXERCISE_TEMPO_PROFILES: Record<IllustrationKey, TempoVoiceProfile>
   pushup: {
     label: '2s DOWN · 1s PAUSE · 1s PRESS',
     phases: ['Lowering chest', 'Hold above floor', 'Press to lockout'],
-    spokenPhases: ['Lowering chest, two seconds', 'Hold above floor', 'Press to lockout'],
-    spokenIntro: 'Two seconds down, one second pause, one second press. Lowering chest, hold above floor, press to lockout.',
+    spokenPhases: ['Lowering chest', 'Hold', 'Press up'],
+    spokenIntro:
+      'Two seconds down, one second pause, one second press. Lowering chest, hold above floor, press to lockout.',
     cycleSec: 4.4,
   },
   squat: {
     label: '2s DESCEND · 1s DEPTH · 1s DRIVE',
     phases: ['Hips back & down', 'Parallel depth', 'Drive through heels'],
-    spokenPhases: ['Hips back and down', 'Hold parallel depth', 'Drive through heels'],
-    spokenIntro: 'Two seconds down, one second pause at parallel, drive up through your heels.',
+    spokenPhases: ['Hips back', 'Hold depth', 'Drive up'],
+    spokenIntro:
+      'Two seconds down, one second pause at parallel, drive up through your heels.',
     cycleSec: 4.4,
   },
   snow_angel: {
     label: '2s SWEEP · 1s SQUEEZE · 2s RETURN',
     phases: ['Overhead reach', 'Wide arc sweep', 'Squeeze blades'],
-    spokenPhases: ['Overhead reach', 'Wide arc sweep', 'Squeeze shoulder blades'],
-    spokenIntro: 'Overhead reach, wide arc sweep, squeeze your shoulder blades together.',
+    spokenPhases: ['Reach long', 'Sweep wide', 'Squeeze back'],
+    spokenIntro:
+      'Overhead reach, wide arc sweep, squeeze your shoulder blades together.',
     cycleSec: 4.8,
   },
   glute_bridge: {
     label: '1s DRIVE · 1s SQUEEZE · 2s LOWER',
     phases: ['Drive through heels', 'Glute squeeze', 'Controlled lower'],
-    spokenPhases: ['Drive through heels', 'Glute squeeze, hold', 'Controlled lower'],
-    spokenIntro: 'Drive through heels, one second glute squeeze, two seconds controlled lower.',
+    spokenPhases: ['Drive hips', 'Squeeze glutes', 'Lower slowly'],
+    spokenIntro:
+      'Drive through heels, one second glute squeeze, two seconds controlled lower.',
     cycleSec: 4.4,
   },
   dead_bug: {
     label: '2s EXTEND · 1s BRACE · 2s SWITCH',
     phases: ['Extend R leg + L arm', 'Return & brace', 'Extend L leg + R arm'],
-    spokenPhases: ['Extend right leg and left arm', 'Return and brace', 'Extend left leg and right arm'],
-    spokenIntro: 'Extend opposite leg and arm slowly, return and brace, then switch sides.',
+    spokenPhases: ['Extend right', 'Brace core', 'Extend left'],
+    spokenIntro:
+      'Extend opposite leg and arm slowly, return and brace, then switch sides.',
     cycleSec: 5.0,
   },
   pike_pushup: {
     label: '2s LOWER · 1s CONTROL · 1s PRESS',
     phases: ['Lower crown forward', 'Bottom control', 'Press vertically'],
-    spokenPhases: ['Lower crown forward', 'Hold bottom control', 'Press vertically'],
-    spokenIntro: 'Lower crown forward over two seconds, pause with control, press vertically.',
+    spokenPhases: ['Lower forward', 'Control', 'Press tall'],
+    spokenIntro:
+      'Lower crown forward over two seconds, pause with control, press vertically.',
     cycleSec: 4.4,
   },
   lunge: {
     label: '2s STEP & DROP · 1s BALANCE · 1s DRIVE',
     phases: ['Step back & drop', '90° knee bend', 'Drive front heel'],
-    spokenPhases: ['Step back and drop', 'Ninety degree hold', 'Drive through front heel'],
-    spokenIntro: 'Step back and drop to ninety degrees, pause, and drive through your front heel.',
+    spokenPhases: ['Step and drop', 'Hold balance', 'Drive heel'],
+    spokenIntro:
+      'Step back and drop to ninety degrees, pause, and drive through your front heel.',
     cycleSec: 4.4,
   },
   bicep_curl: {
     label: '2s CURL · 1s SQUEEZE · 2s LOWER',
     phases: ['Curl against pressure', 'Peak squeeze', 'Slow eccentric'],
-    spokenPhases: ['Curl against pressure', 'Peak bicep squeeze', 'Slow controlled lower'],
-    spokenIntro: 'Curl against smooth hand pressure, hold peak squeeze, lower slowly.',
+    spokenPhases: ['Curl up', 'Squeeze peak', 'Lower slow'],
+    spokenIntro:
+      'Curl against smooth hand pressure, hold peak squeeze, lower slowly.',
     cycleSec: 4.6,
   },
   hip_hinge: {
     label: '2s HINGE · 1s BALANCE · 1s DRIVE',
     phases: ['Hinge hips back', 'Hamstring stretch', 'Drive hips tall'],
-    spokenPhases: ['Hinge hips back', 'Feel hamstring stretch', 'Drive hips tall'],
-    spokenIntro: 'Hinge hips back with a flat back, pause at the stretch, drive hips tall.',
+    spokenPhases: ['Hinge back', 'Feel stretch', 'Stand tall'],
+    spokenIntro:
+      'Hinge hips back with a flat back, pause at the stretch, drive hips tall.',
     cycleSec: 4.6,
   },
   side_plank: {
     label: 'ISOMETRIC BRACE · STEADY BREATH',
     phases: ['Pack shoulder', 'Hold straight line', 'Steady breathing'],
-    spokenPhases: ['Pack your shoulder', 'Hold a straight line', 'Steady breathing'],
-    spokenIntro: 'Pack your supporting shoulder, hold a straight line, steady breathing.',
+    spokenPhases: ['Pack shoulder', 'Hold line', 'Breathe steady'],
+    spokenIntro:
+      'Pack your supporting shoulder, hold a straight line, steady breathing.',
     cycleSec: 4.8,
   },
   ytw_raise: {
     label: 'Y → T → W SCAPULAR CYCLE',
     phases: ['Y Overhead Lift', 'T Lateral Squeeze', 'W External Rotation'],
-    spokenPhases: ['Y overhead lift', 'T lateral squeeze', 'W external rotation'],
-    spokenIntro: 'Move cleanly through Y overhead lift, T lateral squeeze, and W external rotation.',
+    spokenPhases: ['Y lift', 'T squeeze', 'W rotate'],
+    spokenIntro:
+      'Move cleanly through Y overhead lift, T lateral squeeze, and W external rotation.',
     cycleSec: 4.8,
   },
   pullup: {
     label: '1s PULL · 1s CHIN OVER · 2s LOWER',
     phases: ['Depress blades & pull', 'Chin over bar', 'Controlled lower'],
-    spokenPhases: ['Depress blades and pull', 'Hold chin over bar', 'Controlled lower'],
-    spokenIntro: 'Depress shoulder blades and pull, pause chin over bar, lower under control.',
+    spokenPhases: ['Pull strong', 'Chin over', 'Lower slow'],
+    spokenIntro:
+      'Depress shoulder blades and pull, pause chin over bar, lower under control.',
     cycleSec: 4.4,
   },
   hollow_hold: {
     label: 'LUMBAR FLAT · ACTIVE BRACE',
     phases: ['Flatten lower back', 'Active hollow brace', 'Controlled breaths'],
-    spokenPhases: ['Flatten lower back', 'Active hollow brace', 'Controlled breaths'],
-    spokenIntro: 'Flatten your lower back into the floor, hold active hollow brace, take controlled breaths.',
+    spokenPhases: ['Back flat', 'Hold hollow', 'Steady breath'],
+    spokenIntro:
+      'Flatten your lower back into the floor, hold active hollow brace, take controlled breaths.',
     cycleSec: 4.8,
   },
   l_sit: {
     label: 'DEPRESS SHOULDERS · LOCK ARMS',
     phases: ['Push down hard', 'Hold tucked lift', 'Locked elbows'],
-    spokenPhases: ['Push down hard', 'Hold tucked lift', 'Keep elbows locked'],
-    spokenIntro: 'Push down hard through straight arms, hold tucked lift, keep elbows locked.',
+    spokenPhases: ['Push down', 'Hold lift', 'Lock arms'],
+    spokenIntro:
+      'Push down hard through straight arms, hold tucked lift, keep elbows locked.',
     cycleSec: 4.6,
   },
   handstand: {
     label: 'STACK WRISTS · SHOULDERS · HIPS',
     phases: ['Push tall', 'Hollow core line', 'Controlled balance'],
-    spokenPhases: ['Push tall', 'Hollow core line', 'Controlled balance'],
-    spokenIntro: 'Push tall through shoulders, hold hollow core line, stay in controlled balance.',
+    spokenPhases: ['Push tall', 'Hold line', 'Balance'],
+    spokenIntro:
+      'Push tall through shoulders, hold hollow core line, stay in controlled balance.',
     cycleSec: 4.8,
   },
   cardio: {
     label: 'BRISK CONVERSATIONAL PACE',
     phases: ['Purposeful stride', 'Arm swing cadence', 'Steady nasal breath'],
-    spokenPhases: ['Purposeful stride', 'Arm swing cadence', 'Steady nasal breath'],
-    spokenIntro: 'Maintain a purposeful stride, natural arm swing, and steady conversational breathing.',
+    spokenPhases: ['Strong stride', 'Swing arms', 'Steady breath'],
+    spokenIntro:
+      'Maintain a purposeful stride, natural arm swing, and steady conversational breathing.',
     cycleSec: 4.4,
   },
   mobility: {
     label: 'SLOW CONTROLLED FLOW',
     phases: ['Inhale open', 'Smooth transition', 'Exhale deepen'],
-    spokenPhases: ['Inhale and open', 'Smooth transition', 'Exhale and deepen'],
-    spokenIntro: 'Inhale and open gently, transition smoothly, exhale to deepen without sharp pain.',
+    spokenPhases: ['Inhale open', 'Flow smoothly', 'Exhale deep'],
+    spokenIntro:
+      'Inhale and open gently, transition smoothly, exhale to deepen without sharp pain.',
     cycleSec: 5.0,
   },
   calf_raise: {
     label: '1s RISE · 1s PEAK · 2s LOWER',
     phases: ['Rise onto toes', 'Peak contraction', 'Slow 2s lower'],
-    spokenPhases: ['Rise onto toes', 'Hold peak contraction', 'Slow two second lower'],
-    spokenIntro: 'Rise onto toes, hold peak contraction one second, lower over two seconds.',
+    spokenPhases: ['Rise high', 'Hold peak', 'Lower slow'],
+    spokenIntro:
+      'Rise onto toes, hold peak contraction one second, lower over two seconds.',
     cycleSec: 4.4,
   },
 };
@@ -169,36 +322,193 @@ export function setVoiceCoachEnabled(enabled: boolean): void {
   if (!enabled) stopVoiceCoach();
 }
 
-let cachedVoice: SpeechSynthesisVoice | null = null;
+export function getCoachVoicePreset(): CoachVoicePresetId {
+  if (typeof window === 'undefined') return 'aria-coach';
+  try {
+    const saved = window.localStorage.getItem(VOICE_PRESET_KEY) as CoachVoicePresetId | null;
+    if (saved && COACH_VOICE_PRESETS.some((p) => p.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return 'aria-coach';
+}
 
-function pickPreferredVoice(): SpeechSynthesisVoice | null {
-  if (!isSpeechSupported()) return null;
-  if (cachedVoice) return cachedVoice;
-  const voices = window.speechSynthesis.getVoices();
+export function setCoachVoicePreset(presetId: CoachVoicePresetId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VOICE_PRESET_KEY, presetId);
+  } catch {
+    // ignore
+  }
+}
+
+/** Empty string means "Auto-match by selected Coach Voice Preset" */
+export function getSystemVoiceURI(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(VOICE_URI_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSystemVoiceURI(voiceURI: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VOICE_URI_KEY, voiceURI);
+  } catch {
+    // ignore
+  }
+}
+
+export function getVoiceSpeedMultiplier(): number {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = Number(window.localStorage.getItem(VOICE_SPEED_KEY));
+    if (!Number.isNaN(raw) && raw >= 0.75 && raw <= 1.35) return raw;
+  } catch {
+    // ignore
+  }
+  return 1;
+}
+
+export function setVoiceSpeedMultiplier(multiplier: number): void {
+  if (typeof window === 'undefined') return;
+  const clamped = Math.max(0.75, Math.min(1.35, Math.round(multiplier * 100) / 100));
+  try {
+    window.localStorage.setItem(VOICE_SPEED_KEY, String(clamped));
+  } catch {
+    // ignore
+  }
+}
+
+export function getCoachPresetMeta(presetId: CoachVoicePresetId): CoachVoicePreset {
+  return (
+    COACH_VOICE_PRESETS.find((p) => p.id === presetId) ?? COACH_VOICE_PRESETS[0]
+  );
+}
+
+// ---------- Robust Chromium / Edge / Safari Web Speech Engine ----------
+
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesListenerBound = false;
+const voiceSubscribers = new Set<(voices: SpeechSynthesisVoice[]) => void>();
+
+// Module-level strong reference prevents V8 from garbage-collecting active utterances mid-speech!
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+let pendingTimer: number | null = null;
+let speakSeq = 0;
+
+function refreshVoiceList(): SpeechSynthesisVoice[] {
+  if (!isSpeechSupported()) return [];
+  try {
+    const raw = window.speechSynthesis.getVoices() ?? [];
+    if (raw.length > 0) {
+      // Sort English voices first, prioritizing natural/online neural voices (Aria/Guy/Google/Samantha)
+      cachedVoices = raw.slice().sort((a, b) => {
+        const aEn = /^en/i.test(a.lang) ? 0 : 1;
+        const bEn = /^en/i.test(b.lang) ? 0 : 1;
+        if (aEn !== bEn) return aEn - bEn;
+        const aNat = /Natural|Google|Aria|Guy|Jenny|Samantha|Daniel/i.test(a.name) ? 0 : 1;
+        const bNat = /Natural|Google|Aria|Guy|Jenny|Samantha|Daniel/i.test(b.name) ? 0 : 1;
+        if (aNat !== bNat) return aNat - bNat;
+        return a.name.localeCompare(b.name);
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return cachedVoices;
+}
+
+function ensureVoicesListener(): void {
+  if (voicesListenerBound || !isSpeechSupported()) return;
+  voicesListenerBound = true;
+  refreshVoiceList();
+  try {
+    const handler = () => {
+      const list = refreshVoiceList();
+      voiceSubscribers.forEach((cb) => cb(list));
+    };
+    window.speechSynthesis.addEventListener?.('voiceschanged', handler);
+    // Safari / older Chromium fallback property
+    if (!window.speechSynthesis.onvoiceschanged) {
+      window.speechSynthesis.onvoiceschanged = handler;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getAvailableSystemVoices(): SpeechSynthesisVoice[] {
+  ensureVoicesListener();
+  return refreshVoiceList();
+}
+
+export function subscribeSystemVoices(
+  cb: (voices: SpeechSynthesisVoice[]) => void
+): () => void {
+  ensureVoicesListener();
+  voiceSubscribers.add(cb);
+  const current = refreshVoiceList();
+  if (current.length > 0) cb(current);
+  return () => {
+    voiceSubscribers.delete(cb);
+  };
+}
+
+/**
+ * Resolves the exact SpeechSynthesisVoice to use based on:
+ * 1) Explicit user system voice override (if set & still installed), or
+ * 2) Best matching browser/OS voice for the active Coach Voice Preset, or
+ * 3) First English / default voice.
+ */
+export function resolveCoachVoice(
+  voices: SpeechSynthesisVoice[],
+  presetId: CoachVoicePresetId = getCoachVoicePreset(),
+  explicitVoiceURI: string = getSystemVoiceURI()
+): SpeechSynthesisVoice | null {
   if (!voices || voices.length === 0) return null;
 
-  const preferredPatterns = [
-    /Google US English/i,
-    /Microsoft Aria/i,
-    /Microsoft Guy/i,
-    /Samantha/i,
-    /Daniel/i,
-    /en-US/i,
-    /en_US/i,
-    /^en/i,
-  ];
-
-  for (const regex of preferredPatterns) {
-    const match = voices.find((v) => regex.test(v.name) || regex.test(v.lang));
-    if (match) {
-      cachedVoice = match;
-      return match;
-    }
+  if (explicitVoiceURI) {
+    const exact = voices.find(
+      (v) => v.voiceURI === explicitVoiceURI || v.name === explicitVoiceURI
+    );
+    if (exact) return exact;
   }
-  return voices[0] ?? null;
+
+  const preset = getCoachPresetMeta(presetId);
+  for (const pattern of preset.voicePatterns) {
+    const match = voices.find((v) => pattern.test(v.name) || pattern.test(v.lang));
+    if (match) return match;
+  }
+
+  return (
+    voices.find((v) => /^en[-_]US/i.test(v.lang)) ??
+    voices.find((v) => /^en/i.test(v.lang)) ??
+    voices[0] ??
+    null
+  );
+}
+
+export function isVoiceCoachSpeaking(): boolean {
+  if (!isSpeechSupported()) return false;
+  try {
+    return Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+  } catch {
+    return false;
+  }
 }
 
 export function stopVoiceCoach(): void {
+  speakSeq += 1;
+  if (pendingTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  activeUtterance = null;
   if (!isSpeechSupported()) return;
   try {
     window.speechSynthesis.cancel();
@@ -211,28 +521,88 @@ export function speakCoach(
   text: string,
   options: {
     interrupt?: boolean;
+    /** Skip if voice coach is currently mid-sentence (ideal for periodic tempo pacer) */
+    skipIfBusy?: boolean;
     rate?: number;
     pitch?: number;
     volume?: number;
     force?: boolean;
+    presetId?: CoachVoicePresetId;
+    systemVoiceURI?: string;
   } = {}
 ): void {
   if (!isSpeechSupported()) return;
   if (!options.force && !getVoiceCoachEnabled()) return;
-  if (!text.trim()) return;
+  const cleaned = text.trim();
+  if (!cleaned) return;
+
+  ensureVoicesListener();
 
   try {
-    if (options.interrupt !== false) {
-      window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    if (options.skipIfBusy && (synth.speaking || synth.pending)) {
+      return;
     }
-    const utterance = new window.SpeechSynthesisUtterance(text);
-    const voice = pickPreferredVoice();
-    if (voice) utterance.voice = voice;
-    utterance.lang = 'en-US';
-    utterance.rate = options.rate ?? 1.05;
-    utterance.pitch = options.pitch ?? 1.0;
-    utterance.volume = options.volume ?? 1.0;
-    window.speechSynthesis.speak(utterance);
+
+    const mySeq = ++speakSeq;
+    if (pendingTimer !== null) {
+      window.clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+
+    const presetId = options.presetId ?? getCoachVoicePreset();
+    const preset = getCoachPresetMeta(presetId);
+    const speedMult = getVoiceSpeedMultiplier();
+    const explicitURI =
+      options.systemVoiceURI !== undefined ? options.systemVoiceURI : getSystemVoiceURI();
+
+    const enqueue = () => {
+      if (mySeq !== speakSeq) return;
+      try {
+        if (synth.paused) {
+          synth.resume();
+        }
+        const voices = refreshVoiceList();
+        const voice = resolveCoachVoice(voices, presetId, explicitURI);
+        const utterance = new window.SpeechSynthesisUtterance(cleaned);
+
+        if (voice) {
+          utterance.voice = voice;
+          utterance.lang = voice.lang || 'en-US';
+        } else {
+          utterance.lang = 'en-US';
+        }
+
+        const baseRate = options.rate ?? preset.rate;
+        utterance.rate = Math.max(0.6, Math.min(1.8, baseRate * speedMult));
+        utterance.pitch = Math.max(0.5, Math.min(1.6, options.pitch ?? preset.pitch));
+        utterance.volume = options.volume ?? 1.0;
+
+        activeUtterance = utterance;
+        utterance.onend = () => {
+          if (activeUtterance === utterance) activeUtterance = null;
+        };
+        utterance.onerror = () => {
+          if (activeUtterance === utterance) activeUtterance = null;
+        };
+
+        synth.speak(utterance);
+      } catch {
+        activeUtterance = null;
+      }
+    };
+
+    const wasBusy = synth.speaking || synth.pending;
+    if (options.interrupt !== false && wasBusy) {
+      synth.cancel();
+      // 40ms flush fixes the notorious Chromium/Edge Windows bug where cancel()+speak() on the same tick silently drops audio!
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = null;
+        enqueue();
+      }, 40);
+    } else {
+      enqueue();
+    }
   } catch {
     // Graceful no-op if speech API is blocked or unavailable
   }

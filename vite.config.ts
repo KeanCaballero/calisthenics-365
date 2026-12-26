@@ -15,8 +15,8 @@ export default defineConfig({
         short_name: 'Cali 365',
         description:
           'Your Body. Your Progress. Your Journey. Personalized 365-day bodyweight fitness & progression companion.',
-        theme_color: '#0E1013',
-        background_color: '#0E1013',
+        theme_color: '#090A0C',
+        background_color: '#090A0C',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -37,6 +37,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        navigateFallbackDenylist: [/^\/videos\//, /^\/images\//],
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
@@ -52,6 +53,7 @@ export default defineConfig({
           'vendor-charts': ['recharts'],
           'vendor-supabase': ['@supabase/supabase-js'],
           'vendor-dexie': ['dexie', 'dexie-react-hooks'],
+          'vendor-gsap': ['gsap', '@gsap/react'],
         },
       },
     },

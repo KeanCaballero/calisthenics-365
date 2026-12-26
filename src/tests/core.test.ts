@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { CHALLENGE_TRACKS, getAdaptedTemplates } from '../data/program';
 import { CalisthenicsDB, createDefaultProfile, initializeDatabase } from '../db/database';
+import { seedOfflineDemoData } from '../db/demoSeed';
+import { ATHLETE_RIGS } from '../components/biomechanics/athleteRig';
 import { evaluateAchievements } from '../services/achievements';
 import {
   generateChatGptExportPacket,
@@ -10,6 +12,7 @@ import {
 } from '../services/aiBridge';
 import { validateBackupPayload } from '../services/backup';
 import {
+  calculateAthleteXp,
   calculateBmi,
   calculateProteinTarget,
   calculateReadinessScore,
@@ -21,9 +24,11 @@ import {
 } from '../services/metrics';
 import { evaluateExerciseProgression } from '../services/progression';
 import {
+  COACH_VOICE_PRESETS,
   EXERCISE_TEMPO_PROFILES,
   getHoldStopwatchVoiceCue,
   getRestCountdownVoiceCue,
+  resolveCoachVoice,
 } from '../utils/voiceCoach';
 import type { IllustrationKey, RecoveryLog, ScheduleOverride, SetLog, WorkoutSession } from '../types';
 
@@ -430,5 +435,86 @@ describe('Calisthenics 365 Core Domain & Persistence', () => {
     // Invalid input handling
     const bad = parseChatGptWorkoutImport('Here are some tips without any JSON!', []);
     expect(bad.ok).toBe(false);
+  });
+
+  it('computes deterministic Athlete XP honestly starting at 0 XP on fresh profiles', () => {
+    const fresh = calculateAthleteXp({
+      completedWorkoutsCount: 0,
+      recoveryLogsCount: 0,
+      unlockedAchievementsCount: 0,
+    });
+    expect(fresh.totalXp).toBe(0);
+    expect(fresh.level).toBe(1);
+    expect(fresh.levelPercent).toBe(0);
+
+    const active = calculateAthleteXp({
+      completedWorkoutsCount: 6, // 300 XP
+      recoveryLogsCount: 4, // 60 XP
+      unlockedAchievementsCount: 2, // 200 XP
+    });
+    expect(active.totalXp).toBe(560);
+    expect(active.level).toBe(3);
+    expect(active.currentLevelXp).toBe(60);
+    expect(active.workoutXp).toBe(300);
+    expect(active.recoveryXp).toBe(60);
+    expect(active.milestoneXp).toBe(200);
+  });
+
+  it('seeds 4-week offline preview data safely and never overwrites existing logs', async () => {
+    const testDb = new CalisthenicsDB(`DemoSeedDB-${Date.now()}`);
+    await initializeDatabase(testDb);
+
+    const first = await seedOfflineDemoData(testDb, { todayStr: '2026-02-15' });
+    expect(first.seeded).toBe(true);
+    expect(first.sessionsCount).toBe(16);
+    expect(first.unlockedCount).toBeGreaterThanOrEqual(8);
+
+    const [sessions, sets, measurements, nutrition, recovery, achievements] = await Promise.all([
+      testDb.workoutSessions.toArray(),
+      testDb.setLogs.toArray(),
+      testDb.bodyMeasurements.toArray(),
+      testDb.nutritionLogs.toArray(),
+      testDb.recoveryLogs.toArray(),
+      testDb.achievements.toArray(),
+    ]);
+    expect(sessions).toHaveLength(16);
+    expect(sets.length).toBeGreaterThan(100);
+    expect(measurements).toHaveLength(6);
+    expect(nutrition.filter((n) => n.date === '2026-02-15').length).toBeGreaterThanOrEqual(4);
+    expect(recovery).toHaveLength(7);
+    expect(achievements.length).toBeGreaterThanOrEqual(8);
+
+    // Calling again without force must NOT overwrite existing user records
+    const second = await seedOfflineDemoData(testDb, { todayStr: '2026-02-15' });
+    expect(second.seeded).toBe(false);
+    await testDb.delete();
+  });
+
+  it('provides a complete 2.5D anatomical athlete rig for all 18 movement types', () => {
+    const keys = Object.keys(EXERCISE_TEMPO_PROFILES) as IllustrationKey[];
+    expect(keys).toHaveLength(18);
+    for (const k of keys) {
+      const rig = ATHLETE_RIGS[k];
+      expect(rig).toBeDefined();
+      expect(rig.frames.length).toBeGreaterThanOrEqual(2);
+      expect(rig.muscleBadge.length).toBeGreaterThan(2);
+    }
+  });
+
+  it('resolves curated Coach Voice Personas and explicit system voice overrides accurately', () => {
+    expect(COACH_VOICE_PRESETS).toHaveLength(6);
+    const mockVoices = [
+      { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', voiceURI: 'aria-uri' },
+      { name: 'Microsoft Guy Online (Natural)', lang: 'en-US', voiceURI: 'guy-uri' },
+      { name: 'Google UK English Male', lang: 'en-GB', voiceURI: 'uk-male-uri' },
+    ] as unknown as SpeechSynthesisVoice[];
+
+    expect(resolveCoachVoice(mockVoices, 'aria-coach', '')?.voiceURI).toBe('aria-uri');
+    expect(resolveCoachVoice(mockVoices, 'marcus-pro', '')?.voiceURI).toBe('guy-uri');
+    expect(resolveCoachVoice(mockVoices, 'oliver-uk', '')?.voiceURI).toBe('uk-male-uri');
+    // Explicit override always takes precedence over persona auto-match
+    expect(resolveCoachVoice(mockVoices, 'aria-coach', 'uk-male-uri')?.voiceURI).toBe(
+      'uk-male-uri'
+    );
   });
 });

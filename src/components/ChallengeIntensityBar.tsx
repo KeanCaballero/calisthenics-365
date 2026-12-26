@@ -70,16 +70,16 @@ export const ChallengeIntensityBar: React.FC<Props> = ({
         {/* Self-Challenge Duration Selector (3m / 6m / 12m) */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF] flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-[#A3E635]" />
+            <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[#A5A5AA] flex items-center gap-1.5">
+              <Target className="w-3.5 h-3.5 text-[#9FE823]" />
               Self-Challenge Track
             </span>
-            <span className="text-[11px] font-mono text-[#BEF264]">
+            <span className="text-[11px] font-mono text-[#D4FF94] tabular-nums">
               {activeTrack.days} days · {activeTrack.includedPhases}
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#101216] border border-[#242934]">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#060709] border border-[#262930]">
             {CHALLENGE_TRACKS.map((track) => {
               const selected = track.months === activeMonths;
               return (
@@ -88,20 +88,20 @@ export const ChallengeIntensityBar: React.FC<Props> = ({
                   type="button"
                   onClick={() => handleSelectChallenge(track.months)}
                   className={`pressable relative min-h-[42px] rounded-lg px-2 py-1.5 text-center ${
-                    selected ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                    selected ? 'text-[#090A0C]' : 'text-[#A5A5AA] hover:text-white'
                   }`}
                 >
                   {selected && (
                     <motion.span
                       layoutId="challenge-track-pill"
                       transition={springs.snappy}
-                      className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                      className="absolute inset-0 rounded-lg bg-[#9FE823]"
                     />
                   )}
                   <span className="relative z-10 block text-xs font-bold leading-tight">
                     {track.months} Months
                   </span>
-                  <span className="relative z-10 block text-[10px] opacity-80 leading-tight">
+                  <span className="relative z-10 block text-[10px] font-mono tabular-nums opacity-80 leading-tight">
                     {track.days}d
                   </span>
                 </button>
@@ -109,23 +109,23 @@ export const ChallengeIntensityBar: React.FC<Props> = ({
             })}
           </div>
           {!compact && (
-            <p className="text-[11px] text-[#9CA3AF]">{activeTrack.focusSummary}</p>
+            <p className="text-[11px] text-[#A5A5AA]">{activeTrack.focusSummary}</p>
           )}
         </div>
 
         {/* Auto-Adaptive Intensity Switcher (Easy / Moderate / Hard / Max) */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF] flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-[#A3E635]" />
+            <span className="text-xs font-mono font-semibold uppercase tracking-wider text-[#A5A5AA] flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5 text-[#9FE823]" />
               Auto-Intensity Mode
             </span>
-            <span className="text-[11px] font-mono text-[#BEF264]">
+            <span className="text-[11px] font-mono text-[#D4FF94]">
               {activeMeta.volumeNote}
             </span>
           </div>
 
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#101216] border border-[#242934]">
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#060709] border border-[#262930]">
             {INTENSITY_PRESETS.map((preset) => {
               const selected = preset.id === activeIntensity;
               return (
@@ -134,7 +134,7 @@ export const ChallengeIntensityBar: React.FC<Props> = ({
                   type="button"
                   onClick={() => handleSelectIntensity(preset.id)}
                   className={`pressable relative min-h-[42px] rounded-lg px-2 py-1.5 text-xs font-bold ${
-                    selected ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                    selected ? 'text-[#090A0C]' : 'text-[#A5A5AA] hover:text-white'
                   }`}
                 >
                   {selected && (
@@ -143,22 +143,28 @@ export const ChallengeIntensityBar: React.FC<Props> = ({
                       transition={springs.snappy}
                       className={`absolute inset-0 rounded-lg ${
                         preset.id === 'easy'
-                          ? 'bg-sky-400'
+                          ? 'bg-[#C4F970]'
                           : preset.id === 'moderate'
-                            ? 'bg-[#A3E635]'
+                            ? 'bg-[#9FE823]'
                             : preset.id === 'hard'
-                              ? 'bg-amber-400'
-                              : 'bg-rose-400'
+                              ? 'bg-[#F59E0B]'
+                              : 'bg-[#EF4444] text-white'
                       }`}
                     />
                   )}
-                  <span className="relative z-10">{preset.label}</span>
+                  <span
+                    className={`relative z-10 ${
+                      selected && preset.id === 'max' ? 'text-white' : ''
+                    }`}
+                  >
+                    {preset.label}
+                  </span>
                 </button>
               );
             })}
           </div>
           {!compact && (
-            <p className="text-[11px] text-[#9CA3AF]">{activeMeta.shortDesc}</p>
+            <p className="text-[11px] text-[#A5A5AA]">{activeMeta.shortDesc}</p>
           )}
         </div>
       </div>

@@ -57,10 +57,10 @@ const AppShell: React.FC = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0E1013] p-6 text-center">
+      <div className="min-h-screen flex items-center justify-center bg-[#090A0C] p-6 text-center">
         <div className="max-w-md surface-card rounded-2xl border-rose-500/30 p-6">
-          <h1 className="text-xl font-bold uppercase text-[#F3F4F6]">Local Storage Error</h1>
-          <p className="text-sm text-[#9CA3AF] mt-2">{error}</p>
+          <h1 className="text-xl font-display font-bold text-white">Local Storage Error</h1>
+          <p className="text-sm text-[#A5A5AA] mt-2">{error}</p>
         </div>
       </div>
     );
@@ -68,7 +68,7 @@ const AppShell: React.FC = () => {
 
   if (!ready || authLoading || syncingAccount) {
     return (
-      <div className="min-h-screen bg-[#0E1013] max-w-6xl mx-auto p-6">
+      <div className="min-h-screen bg-[#090A0C] max-w-6xl mx-auto p-6">
         <PageSkeleton />
       </div>
     );
@@ -78,7 +78,7 @@ const AppShell: React.FC = () => {
   const needsOnboarding = Boolean(user && profile && profile.onboardingCompleted === false);
 
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0E1013] max-w-6xl mx-auto p-6"><PageSkeleton /></div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#090A0C] max-w-6xl mx-auto p-6"><PageSkeleton /></div>}>
       <Routes>
         <Route path="/welcome" element={<LandingPage />} />
         <Route

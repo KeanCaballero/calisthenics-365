@@ -1,37 +1,46 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-display: "Barlow Condensed", "Inter", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "Radio Canada Big", "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Wix Madefor Display", "Barlow Condensed", system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", "JetBrains Mono", ui-monospace, monospace;
 
-  --color-bg-base: #0E1013;
-  --color-bg-elevated: #15181D;
-  --color-bg-surface: #1B1F26;
-  --color-bg-subtle: #232832;
-  --color-border-subtle: #262B35;
-  --color-border-strong: #373E4D;
+  --color-bg-base: #090A0C;
+  --color-bg-elevated: #121418;
+  --color-bg-surface: #16191E;
+  --color-bg-subtle: #1E2229;
+  --color-border-subtle: #262930;
+  --color-border-strong: #4A4E57;
 
-  --color-accent: #A3E635;
+  --color-accent: #9FE823;
   --color-accent-dim: #84CC16;
-  --color-accent-soft: rgba(163, 230, 53, 0.12);
+  --color-accent-secondary: #C4F970;
+  --color-accent-soft: rgba(159, 232, 35, 0.14);
 
-  --color-text-primary: #F3F4F6;
-  --color-text-secondary: #9CA3AF;
-  --color-text-muted: #6B7280;
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #A5A5AA;
+  --color-text-muted: #717682;
 
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-state: cubic-bezier(0.2, 0, 0, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 :root {
   color-scheme: dark;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-state: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 html.oled body {
@@ -40,22 +49,23 @@ html.oled body {
 
 html,
 body {
-  background-color: #0E1013;
-  color: #F3F4F6;
+  background-color: #090A0C;
+  color: #FFFFFF;
   font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
-/* Athletic display typography with balanced wrapping (make-interfaces-feel-better) */
+/* Kinetic Obsidian & Electric Lime typography */
 h1,
 h2,
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: 0.01em;
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 
 h3 {
+  font-family: var(--font-display);
   text-wrap: balance;
 }
 
@@ -79,20 +89,20 @@ p {
 
 /* Visible accessible keyboard focus rings (ui-ux-pro-max priority #1) */
 :focus-visible {
-  outline: 2px solid #A3E635;
+  outline: 2px solid #9FE823;
   outline-offset: 2px;
 }
 
 /* Explicit property transitions — zero `transition: all` */
 .pressable {
   cursor: pointer;
-  transition-property: transform, background-color, border-color, color, opacity;
+  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: var(--ease-out);
+  transition-timing-function: var(--ease-state);
 }
 
 .pressable:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .pressable:disabled {
@@ -106,23 +116,28 @@ p {
     transition-timing-function: var(--ease-out);
   }
   .hover-lift:hover {
-    border-color: #373E4D;
-    box-shadow: 0 10px 30px -14px rgba(0, 0, 0, 0.65);
+    transform: translateY(-1px);
+    border-color: #4A4E57;
+    box-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.78);
   }
 }
 
-/* Elevated athletic card surface with subtle hairline rim */
+/* Elevated Kinetic Obsidian glass card surface */
 .surface-card {
-  background-color: #15181D;
-  border: 1px solid #262B35;
+  background: linear-gradient(
+    155deg,
+    rgba(22, 25, 30, 0.92) 0%,
+    rgba(14, 16, 20, 0.96) 100%
+  );
+  border: 1px solid #262930;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.03),
-    0 1px 2px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px -18px rgba(0, 0, 0, 0.75);
 }
 
 .surface-inset {
-  background-color: #101216;
-  border: 1px solid #212630;
+  background-color: #0D0F13;
+  border: 1px solid #21252D;
 }
 
 img {
@@ -162,4 +177,154 @@ img {
 
 .safe-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* ============================================================================
+   CALISTHENICS 365 — KINETIC OBSIDIAN & ELECTRIC LIME DESIGN SYSTEM
+   Canonical Design System tokens scoped cleanly to .landing-kinetic
+   so in-app screens remain preserved without unintended side effects.
+   ============================================================================ */
+.landing-kinetic {
+  /* Core Palette Tokens */
+  --ko-primary: #9FE823;
+  --ko-primary-brand: #A3E635;
+  --ko-primary-dim: #84CC16;
+  --ko-on-primary: #090A0C;
+  --ko-primary-container: #213600;
+  --ko-on-primary-container: #D4FF94;
+  --ko-secondary: #C4F970;
+  --ko-on-secondary: #090A0C;
+  --ko-secondary-container: #1C2115;
+  --ko-on-secondary-container: #C6F087;
+
+  /* Layered Obsidian Surfaces */
+  --ko-bg: #090A0C;
+  --ko-surface-lowest: #060709;
+  --ko-surface-low: #121418;
+  --ko-surface: #16191E;
+  --ko-surface-high: #1E2229;
+  --ko-surface-highest: #262B33;
+
+  /* Ink & Borders */
+  --ko-ink: #FFFFFF;
+  --ko-muted: #A5A5AA;
+  --ko-outline: #4A4E57;
+  --ko-outline-variant: #262930;
+
+  /* Semantic Safety Tokens (strictly reserved for caution / sharp-pain safety) */
+  --ko-warning: #F59E0B;
+  --ko-error: #EF4444;
+
+  /* Typography Families */
+  --ko-font-display: "Wix Madefor Display", "Barlow Condensed", system-ui, sans-serif;
+  --ko-font-body: "Radio Canada Big", "Inter", system-ui, sans-serif;
+  --ko-font-mono: "Red Hat Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Motion Timing Tokens */
+  --ko-ease-state: cubic-bezier(0.2, 0, 0, 1);
+  --ko-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+
+  background-color: var(--ko-bg);
+  color: var(--ko-ink);
+  font-family: var(--ko-font-body);
+}
+
+.landing-kinetic h1,
+.landing-kinetic h2,
+.landing-kinetic h3,
+.landing-kinetic .font-ko-display {
+  font-family: var(--ko-font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.landing-kinetic .font-ko-mono {
+  font-family: var(--ko-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-kinetic :focus-visible {
+  outline: 2px solid var(--ko-primary);
+  outline-offset: 2px;
+}
+
+/* Sculpted Obsidian Glass Surfaces */
+.ko-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(22, 25, 30, 0.82) 0%,
+    rgba(12, 14, 18, 0.9) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 24px 60px -24px rgba(0, 0, 0, 0.88);
+}
+
+.ko-glass-lime {
+  background: linear-gradient(
+    145deg,
+    rgba(28, 33, 21, 0.88) 0%,
+    rgba(14, 17, 15, 0.92) 100%
+  );
+  border: 1px solid rgba(159, 232, 35, 0.42);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(196, 249, 112, 0.16),
+    0 24px 56px -22px rgba(159, 232, 35, 0.32);
+}
+
+/* Sculpted Basalt Stone Monoliths */
+.ko-monolith {
+  background:
+    radial-gradient(120% 90% at 25% 15%, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(165deg, #1E2229 0%, #14171D 50%, #0C0E12 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -24px 40px rgba(0, 0, 0, 0.65),
+    0 28px 60px -24px rgba(0, 0, 0, 0.92);
+  transition-property: transform, box-shadow;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ko-ease-enter);
+}
+
+.ko-monolith-active {
+  background:
+    radial-gradient(120% 90% at 50% 8%, rgba(159, 232, 35, 0.2) 0%, rgba(159, 232, 35, 0) 62%),
+    linear-gradient(165deg, #1C2614 0%, #131715 52%, #0B0D10 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(212, 255, 148, 0.3),
+    inset 0 0 34px rgba(159, 232, 35, 0.14),
+    0 0 42px -6px rgba(159, 232, 35, 0.48),
+    0 32px 64px -22px rgba(0, 0, 0, 0.95);
+}
+
+/* Primary Electric-Lime Pill Button (150ms tactile response) */
+.btn-electric-lime {
+  background: linear-gradient(180deg, #B2F23E 0%, #9FE823 55%, #8AD614 100%);
+  color: #090A0C;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 12px 34px -8px rgba(159, 232, 35, 0.62);
+  transition-property: transform, filter, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ko-ease-state);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-electric-lime:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      0 16px 42px -6px rgba(159, 232, 35, 0.78);
+  }
+}
+
+.landing-kinetic img,
+.landing-kinetic video {
+  outline: none;
 }

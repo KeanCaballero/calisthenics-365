@@ -295,7 +295,7 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {/* Intro Banner */}
-      <div className="rounded-2xl bg-[#161D17] border border-[#A3E635]/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 overflow-hidden">
+      <div className="rounded-2xl bg-[#11150F] border border-[#9FE823]/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 overflow-hidden">
         <div className="space-y-1.5 min-w-0 flex-1 max-w-2xl">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone="lime">
@@ -305,10 +305,10 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
               <ShieldCheck className="w-3 h-3" /> Zero API Keys · Privacy-Safe
             </Badge>
           </div>
-          <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wide text-[#F3F4F6] break-words">
+          <h2 className="text-lg sm:text-xl font-display font-extrabold tracking-tight text-white break-words">
             Coach with ChatGPT, Train in Calisthenics 365
           </h2>
-          <p className="text-xs sm:text-sm text-[#9CA3AF] leading-relaxed break-words">
+          <p className="text-xs sm:text-sm text-[#A5A5AA] leading-relaxed break-words">
             Copy your last 30 days of stats into ChatGPT, then paste ChatGPT&apos;s reply right back
             here to auto-import the workout (matching your library and auto-creating any new
             exercises).
@@ -318,9 +318,9 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
           href="https://chatgpt.com/"
           target="_blank"
           rel="noopener noreferrer"
-          className="pressable min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F242D] hover:bg-[#29303C] border border-[#2F3645] px-4 py-2 text-xs font-semibold text-[#F3F4F6]"
+          className="pressable min-h-[42px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] px-4 py-2 text-xs font-semibold text-white"
         >
-          Open ChatGPT <ExternalLink className="w-3.5 h-3.5 text-[#A3E635]" />
+          Open ChatGPT <ExternalLink className="w-3.5 h-3.5 text-[#9FE823]" />
         </a>
       </div>
 
@@ -330,14 +330,14 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
         <Card className="lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#A3E635]">
+              <p className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#9FE823]">
                 Step 1 · Export
               </p>
-              <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+              <h3 className="text-xl font-display font-bold tracking-tight text-white">
                 Copy Coaching Packet
               </h3>
             </div>
-            <span className="text-[11px] font-mono text-[#9CA3AF] bg-[#101216] border border-[#222731] px-2.5 py-1 rounded-lg">
+            <span className="text-[11px] font-mono text-[#A5A5AA] bg-[#060709] border border-[#262930] px-2.5 py-1 rounded-full">
               Last 30 days
             </span>
           </div>
@@ -355,18 +355,18 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
                     onClick={() => setPreset(item.id)}
                     className={`pressable text-left rounded-xl p-3 border transition-colors ${
                       active
-                        ? 'bg-[#A3E635]/12 border-[#A3E635] text-[#F3F4F6]'
-                        : 'bg-[#101216] border-[#222731] text-[#9CA3AF] hover:border-[#373E4D] hover:text-[#E5E7EB]'
+                        ? 'bg-[#121710] border-[#9FE823]/60 text-white'
+                        : 'bg-[#060709] border-[#262930] text-[#A5A5AA] hover:border-[#4A4E57] hover:text-white'
                     }`}
                   >
                     <p
                       className={`text-xs font-bold ${
-                        active ? 'text-[#BEF264]' : 'text-[#E5E7EB]'
+                        active ? 'text-[#D4FF94]' : 'text-white'
                       }`}
                     >
                       {item.label}
                     </p>
-                    <p className="text-[11px] text-[#9CA3AF] mt-0.5 leading-snug">
+                    <p className="text-[11px] text-[#A5A5AA] mt-0.5 leading-snug">
                       {item.shortDesc}
                     </p>
                   </button>
@@ -389,7 +389,7 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
               value={extraGoal}
               onChange={(e) => setExtraGoal(e.target.value)}
               placeholder="e.g., Focus on core & push-ups, 25 mins max, wrists are slightly tight"
-              className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2.5 text-sm text-[#F3F4F6] placeholder:text-[#6B7280]"
+              className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3.5 py-2.5 text-sm text-white placeholder:text-[#71717A]"
             />
           </div>
 
@@ -413,7 +413,7 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleCopyPacket}
-            className="pressable w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-bold text-sm py-3"
+            className="pressable btn-electric-lime w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full text-sm py-3"
           >
             <BlurIconSwap stateKey={copied ? 'copied' : 'copy'}>
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}

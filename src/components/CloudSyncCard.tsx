@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,56 +7,54 @@ import {
   CloudUpload,
   LogOut,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import {
-  getCloudUser,
   isCloudSyncConfigured,
   pullCloudSnapshotToLocal,
   pushLocalSnapshotToCloud,
-  signInWithEmail,
-  signOutCloud,
-  signUpWithEmail,
 } from '../services/cloudSync';
 import { Badge, Card } from './UiPrimitives';
 
 export const CloudSyncCard: React.FC = () => {
   const configured = isCloudSyncConfigured();
-  const [user, setUser] = useState<User | null>(null);
+  const { user, signIn, signUp, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!configured) return;
-    getCloudUser().then(setUser);
-  }, [configured]);
-
   if (!configured) return null;
 
   const handleAuth = async (mode: 'signin' | 'signup') => {
     setErrorMsg(null);
     setStatusMsg(null);
-    if (!email.trim() || password.length < 6) {
+    if (!email.trim() || !email.includes('@') || password.length < 6) {
       setErrorMsg('Enter a valid email and a password of at least 6 characters.');
       return;
     }
     setBusy(true);
     try {
-      const res =
-        mode === 'signin'
-          ? await signInWithEmail(email.trim(), password)
-          : await signUpWithEmail(email.trim(), password);
-      if (res.error) {
-        setErrorMsg(res.error);
+      if (mode === 'signin') {
+        const res = await signIn(email.trim(), password);
+        if (res.error) {
+          setErrorMsg(res.error);
+        } else {
+          setPassword('');
+          setStatusMsg('Signed in & synced safely via AuthContext.');
+        }
       } else {
-        setUser(res.user);
-        setPassword('');
-        setStatusMsg(
-          mode === 'signup'
-            ? 'Account created! Check your email if confirmation is enabled, or sync now.'
-            : 'Signed in for optional cloud sync.'
-        );
+        const res = await signUp(email.trim(), password);
+        if (res.error) {
+          setErrorMsg(res.error);
+        } else {
+          setPassword('');
+          setStatusMsg(
+            res.needsConfirmation
+              ? 'Account created! Check your email to confirm, then sign in.'
+              : 'Account created with a clean workspace and cloud sync enabled.'
+          );
+        }
       }
     } finally {
       setBusy(false);
@@ -91,20 +88,19 @@ export const CloudSyncCard: React.FC = () => {
   };
 
   const handleSignOut = async () => {
-    await signOutCloud();
-    setUser(null);
+    await signOut();
     setStatusMsg('Signed out. All local records remain intact on this device.');
   };
 
   return (
-    <Card className="space-y-4 border-[#2D323D]">
+    <Card className="space-y-4 border-[#262930]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[#F3F4F6] flex items-center gap-2">
-            <Cloud className="w-5 h-5 text-[#A3E635]" />
+          <h2 className="text-xl font-display font-bold tracking-tight text-white flex items-center gap-2">
+            <Cloud className="w-5 h-5 text-[#9FE823]" />
             Optional Cloud Sync (Supabase)
           </h2>
-          <p className="text-xs text-[#9CA3AF] mt-1 max-w-2xl">
+          <p className="text-xs text-[#A5A5AA] mt-1 max-w-2xl">
             Completely optional. Calisthenics 365 works 100% offline without an account. Sign in
             only if you want to sync your workouts, nutrition, and recovery records across phone
             and desktop with Row-Level Security.
@@ -121,7 +117,7 @@ export const CloudSyncCard: React.FC = () => {
             type="button"
             disabled={busy}
             onClick={handlePush}
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] disabled:opacity-50 text-[#111214] font-semibold text-sm px-4 py-2.5"
+            className="pressable btn-electric-lime inline-flex items-center gap-2 rounded-full disabled:opacity-50 text-sm px-5 py-2.5"
           >
             <CloudUpload className="w-4 h-4" /> Push Local to Cloud
           </button>
@@ -129,15 +125,15 @@ export const CloudSyncCard: React.FC = () => {
             type="button"
             disabled={busy}
             onClick={handlePull}
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#232730] hover:bg-[#2C313D] disabled:opacity-50 text-[#F3F4F6] font-semibold text-sm px-4 py-2.5"
+            className="pressable inline-flex items-center gap-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] disabled:opacity-50 text-white font-semibold text-sm px-5 py-2.5"
           >
-            <CloudDownload className="w-4 h-4 text-[#A3E635]" /> Pull & Merge from Cloud
+            <CloudDownload className="w-4 h-4 text-[#9FE823]" /> Pull &amp; Merge from Cloud
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={handleSignOut}
-            className="pressable inline-flex items-center gap-1.5 rounded-xl bg-[#14161A] border border-[#2C313D] text-[#9CA3AF] hover:text-[#F3F4F6] text-xs font-medium px-3.5 py-2.5"
+            className="pressable inline-flex items-center gap-1.5 rounded-full bg-[#060709] border border-[#262930] text-[#A5A5AA] hover:text-white text-xs font-medium px-4 py-2.5"
           >
             <LogOut className="w-3.5 h-3.5" /> Sign Out
           </button>
@@ -145,23 +141,23 @@ export const CloudSyncCard: React.FC = () => {
       ) : (
         <div className="grid sm:grid-cols-3 gap-2.5 items-end">
           <div>
-            <label className="block text-xs text-[#9CA3AF] mb-1">Email</label>
+            <label className="block text-xs text-[#A5A5AA] mb-1">Email</label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#9CA3AF] mb-1">Password</label>
+            <label className="block text-xs text-[#A5A5AA] mb-1">Password</label>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Min 6 characters"
-              className="w-full rounded-xl bg-[#14161A] border border-[#272B33] px-3 py-2 text-sm text-[#F3F4F6]"
+              className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
             />
           </div>
           <div className="flex gap-2">
@@ -169,7 +165,7 @@ export const CloudSyncCard: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={() => handleAuth('signin')}
-              className="pressable flex-1 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#111214] font-semibold text-xs py-2.5"
+              className="pressable btn-electric-lime flex-1 min-h-[44px] rounded-full text-xs py-2.5"
             >
               Sign In
             </button>
@@ -177,7 +173,7 @@ export const CloudSyncCard: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={() => handleAuth('signup')}
-              className="pressable flex-1 rounded-xl bg-[#232730] hover:bg-[#2C313D] text-[#F3F4F6] font-semibold text-xs py-2.5"
+              className="pressable flex-1 min-h-[44px] rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-semibold text-xs py-2.5"
             >
               Create Account
             </button>
@@ -186,8 +182,8 @@ export const CloudSyncCard: React.FC = () => {
       )}
 
       {statusMsg && (
-        <p className="text-xs text-[#BEF264] flex items-center gap-1.5">
-          <CheckCircle2 className="w-4 h-4" />
+        <p className="text-xs text-[#D4FF94] flex items-center gap-1.5">
+          <CheckCircle2 className="w-4 h-4 text-[#9FE823]" />
           {statusMsg}
         </p>
       )}

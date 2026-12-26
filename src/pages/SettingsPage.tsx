@@ -12,6 +12,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { db } from '../db/database';
+import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../hooks/useAppData';
 import {
   createBackupPayload,
@@ -29,6 +30,7 @@ import {
 } from '../utils/voiceCoach';
 import { CloudSyncCard } from '../components/CloudSyncCard';
 import { HoldToConfirmButton, SquashToggle } from '../components/MicroInteractions';
+import { VoiceCoachPicker } from '../components/VoiceCoachPicker';
 import { useToast } from '../components/ToastProvider';
 import {
   Badge,
@@ -78,6 +80,7 @@ const DAY_LABELS = [
 
 export const SettingsPage: React.FC = () => {
   const { showToast } = useToast();
+  const { user, demoDataActive, loadDemoData, resetDemoData } = useAuth();
   const profile = useProfile();
 
   const [name, setName] = useState('');
@@ -372,8 +375,8 @@ export const SettingsPage: React.FC = () => {
                       onClick={() => toggleWorkoutDay(d.day)}
                       className={`pressable min-h-[40px] py-2 rounded-xl text-xs font-semibold border ${
                         active
-                          ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013]'
-                          : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
+                          ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C]'
+                          : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
                       }`}
                     >
                       {d.label}
@@ -426,43 +429,47 @@ export const SettingsPage: React.FC = () => {
             onChange={setNotificationsEnabled}
             label="Local workout reminders"
           />
-          <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3 pt-2 border-t border-[#222731]">
-            <div className="flex-1 min-w-[240px]">
-              <SquashToggle
-                checked={voiceCoachOn}
-                onChange={(next) => {
-                  setVoiceCoachOn(next);
-                  setVoiceCoachEnabled(next);
-                  if (next) {
-                    speakCoach('Voice coach ready. Two seconds down, one second pause, one second press.', {
-                      interrupt: true,
-                      force: true,
-                    });
-                  }
-                }}
-                label="Voice Coach (Spoken Tempo & Rest Countdowns)"
-                description="Offline Web Speech cues for rep tempo, 30s/10s/3-2-1 rest countdowns, isometric holds, and completions."
-              />
+          <div className="sm:col-span-2 lg:col-span-4 space-y-4 pt-3 border-t border-[#262930]">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex-1 min-w-[240px]">
+                <SquashToggle
+                  checked={voiceCoachOn}
+                  onChange={(next) => {
+                    setVoiceCoachOn(next);
+                    setVoiceCoachEnabled(next);
+                    if (next) {
+                      speakCoach('Voice coach ready. Two seconds down, one second pause, one second press.', {
+                        interrupt: true,
+                        force: true,
+                      });
+                    }
+                  }}
+                  label="Voice Coach (Spoken Tempo & Rest Countdowns)"
+                  description="Offline Web Speech cues for rep tempo, 30s/10s/3-2-1 rest countdowns, isometric holds, and completions."
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  speakCoach(
+                    'Standard push-ups. Two seconds down, one second pause, one second press. Rest countdown: 3, 2, 1, Time!',
+                    { interrupt: true, force: true }
+                  )
+                }
+                className="pressable min-h-[46px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-[#D4FF94] inline-flex items-center gap-2"
+              >
+                <Volume2 className="w-4 h-4 text-[#9FE823]" /> Quick Test
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                speakCoach(
-                  'Standard push-ups. Two seconds down, one second pause, one second press. Rest countdown: 3, 2, 1, Time!',
-                  { interrupt: true, force: true }
-                )
-              }
-              className="pressable min-h-[46px] px-4 rounded-xl bg-[#1F242D] hover:bg-[#29303C] border border-[#2F3645] text-xs font-semibold text-[#BEF264] inline-flex items-center gap-2"
-            >
-              <Volume2 className="w-4 h-4 text-[#A3E635]" /> Test Voice Coach
-            </button>
+
+            {voiceCoachOn && <VoiceCoachPicker />}
           </div>
         </Card>
 
         <div className="flex justify-end">
           <button
             type="submit"
-            className="pressable min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
+            className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full text-sm px-6 py-3"
           >
             <Save className="w-4 h-4" /> Save Preferences
           </button>
@@ -514,10 +521,35 @@ export const SettingsPage: React.FC = () => {
 
           <Link
             to="/workouts?tab=ai"
-            className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635]/12 hover:bg-[#A3E635]/20 border border-[#A3E635]/35 text-[#BEF264] font-semibold text-sm px-4 py-2.5"
+            className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#213600]/80 hover:bg-[#213600] border border-[#9FE823]/35 text-[#D4FF94] font-semibold text-sm px-4 py-2.5"
           >
-            <Sparkles className="w-4 h-4 text-[#A3E635]" /> AI Coach Bridge (ChatGPT)
+            <Sparkles className="w-4 h-4 text-[#9FE823]" /> AI Coach Bridge (ChatGPT)
           </Link>
+
+          {!user && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (demoDataActive) {
+                  await resetDemoData();
+                  showToast({
+                    message: 'Cleared preview data — fresh Day 1 (0 XP) workspace ready.',
+                    tone: 'neutral',
+                  });
+                } else {
+                  await loadDemoData();
+                  showToast({
+                    message: 'Loaded 4-week interactive preview dataset!',
+                    tone: 'lime',
+                  });
+                }
+              }}
+              className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-semibold text-sm px-4 py-2.5"
+            >
+              <Sparkles className="w-4 h-4 text-[#9FE823]" />
+              {demoDataActive ? 'Reset Preview Data (0 XP)' : 'Load 4-Week Preview Data'}
+            </button>
+          )}
         </div>
 
         {backupMessage && (

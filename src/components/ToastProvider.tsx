@@ -60,17 +60,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   : { opacity: 0, x: motionTokens.distance.lg, scale: motionTokens.scale.subtle }
               }
               transition={springs.snappy}
-              className="pointer-events-auto rounded-2xl bg-[#181C23]/95 backdrop-blur border border-[#2F3644] shadow-xl px-4 py-3 flex items-center justify-between gap-3"
+              className="pointer-events-auto rounded-2xl bg-[#121418]/96 backdrop-blur-xl border border-[#262930] shadow-2xl px-4 py-3 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {t.tone === 'rose' ? (
                   <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                 ) : t.tone === 'neutral' ? (
-                  <Info className="w-4 h-4 text-sky-400 shrink-0" />
+                  <Info className="w-4 h-4 text-[#C4F970] shrink-0" />
                 ) : (
-                  <CheckCircle2 className="w-4 h-4 text-[#A3E635] shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#9FE823] shrink-0" />
                 )}
-                <p className="text-xs text-[#F3F4F6] font-medium truncate">{t.message}</p>
+                <p className="text-xs text-white font-medium truncate">{t.message}</p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {t.actionLabel && t.onAction && (
@@ -80,7 +80,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                       t.onAction?.();
                       dismiss(t.id);
                     }}
-                    className="pressable px-2.5 py-1 rounded-lg bg-[#A3E635]/15 text-[#BEF264] text-xs font-semibold hover:bg-[#A3E635]/25"
+                    className="pressable px-2.5 py-1 rounded-full bg-[#213600]/80 text-[#D4FF94] text-xs font-semibold hover:bg-[#213600]"
                   >
                     {t.actionLabel}
                   </button>
@@ -89,7 +89,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   type="button"
                   onClick={() => dismiss(t.id)}
                   aria-label="Dismiss notification"
-                  className="pressable p-1 rounded-lg text-[#9CA3AF] hover:text-[#F3F4F6]"
+                  className="pressable p-1 rounded-lg text-[#A5A5AA] hover:text-white"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

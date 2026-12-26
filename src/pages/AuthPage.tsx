@@ -67,9 +67,9 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0E1013] text-[#F3F4F6] flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden">
+    <div className="min-h-screen bg-[#090A0C] text-white flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden">
       <div
-        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[480px] h-[280px] rounded-full bg-[#A3E635]/8 blur-[100px]"
+        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[300px] rounded-full bg-[#9FE823]/10 blur-[120px]"
         aria-hidden="true"
       />
 
@@ -77,24 +77,24 @@ export const AuthPage: React.FC = () => {
         <div className="flex items-center justify-between">
           <Link
             to="/welcome"
-            className="pressable inline-flex items-center gap-1.5 text-xs font-medium text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className="pressable inline-flex items-center gap-1.5 text-xs font-medium text-[#A5A5AA] hover:text-white"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Overview
           </Link>
           <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-[#A3E635]" />
-            <span className="font-display font-bold text-lg uppercase tracking-wider">
-              Calisthenics 365
+            <Activity className="w-4 h-4 text-[#9FE823]" />
+            <span className="font-display font-extrabold text-lg tracking-tight">
+              Calisthenics <span className="text-[#9FE823]">365</span>
             </span>
           </div>
         </div>
 
-        <Card className="p-6 space-y-5 border-[#2C3342] shadow-2xl">
+        <Card className="p-6 space-y-5 border-[#262930] shadow-2xl">
           <div>
-            <h1 className="text-3xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+            <h1 className="text-3xl font-display font-extrabold tracking-tight text-white">
               {mode === 'signin' ? 'Welcome Back' : 'Create Your Account'}
             </h1>
-            <p className="text-xs text-[#9CA3AF] mt-1">
+            <p className="text-xs text-[#A5A5AA] mt-1.5 leading-relaxed">
               {mode === 'signin'
                 ? 'Sign in to load your personalized workouts, protein targets, and cloud history.'
                 : 'Personalize your own 3, 6, or 12-month bodyweight journey and sync across devices.'}
@@ -102,7 +102,7 @@ export const AuthPage: React.FC = () => {
           </div>
 
           {/* Gliding Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#101216] border border-[#242934]">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#060709] border border-[#262930]">
             {(['signin', 'signup'] as const).map((tab) => {
               const active = mode === tab;
               return (
@@ -114,15 +114,15 @@ export const AuthPage: React.FC = () => {
                     setError(null);
                     setConfirmationSent(false);
                   }}
-                  className={`pressable relative min-h-[42px] rounded-lg text-xs font-bold ${
-                    active ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                  className={`pressable relative min-h-[42px] rounded-full text-xs font-bold ${
+                    active ? 'text-[#090A0C]' : 'text-[#A5A5AA] hover:text-white'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="auth-mode-pill"
                       transition={springs.snappy}
-                      className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                      className="absolute inset-0 rounded-full bg-[#9FE823]"
                     />
                   )}
                   <span className="relative z-10">
@@ -134,9 +134,9 @@ export const AuthPage: React.FC = () => {
           </div>
 
           {confirmationSent ? (
-            <div className="rounded-2xl bg-[#161D17] border border-[#A3E635]/35 p-4 space-y-2.5 text-center">
-              <CheckCircle2 className="w-8 h-8 text-[#A3E635] mx-auto" />
-              <h2 className="text-lg font-bold uppercase text-[#F3F4F6]">
+            <div className="rounded-2xl bg-[#121710] border border-[#9FE823]/40 p-4 space-y-2.5 text-center">
+              <CheckCircle2 className="w-8 h-8 text-[#9FE823] mx-auto" />
+              <h2 className="text-lg font-display font-bold text-white">
                 Check Your Email
               </h2>
               <p className="text-xs text-[#D1D5DB] leading-relaxed">
@@ -149,7 +149,7 @@ export const AuthPage: React.FC = () => {
                   setMode('signin');
                   setConfirmationSent(false);
                 }}
-                className="pressable min-h-[42px] px-4 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-xs mt-2"
+                className="pressable btn-electric-lime min-h-[42px] px-5 rounded-full text-xs mt-2"
               >
                 Go to Sign In
               </button>
@@ -158,46 +158,46 @@ export const AuthPage: React.FC = () => {
             <form onSubmit={handleSubmit} className="space-y-3.5">
               {mode === 'signup' && (
                 <div>
-                  <label className="block text-xs text-[#9CA3AF] mb-1">Your Name</label>
+                  <label className="block text-xs text-[#A5A5AA] mb-1">Your Name</label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <User className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="e.g. Alex, Marco, Bea"
-                      className="w-full min-h-[46px] rounded-xl bg-[#101216] border border-[#262B35] pl-10 pr-3.5 text-sm text-[#F3F4F6]"
+                      className="w-full min-h-[46px] rounded-xl bg-[#060709] border border-[#262930] pl-10 pr-3.5 text-sm text-white"
                     />
                   </div>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Email</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Email</label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full min-h-[46px] rounded-xl bg-[#101216] border border-[#262B35] pl-10 pr-3.5 text-sm text-[#F3F4F6]"
+                    className="w-full min-h-[46px] rounded-xl bg-[#060709] border border-[#262930] pl-10 pr-3.5 text-sm text-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Password</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Password</label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 6 characters"
-                    className="w-full min-h-[46px] rounded-xl bg-[#101216] border border-[#262B35] pl-10 pr-3.5 text-sm text-[#F3F4F6]"
+                    className="w-full min-h-[46px] rounded-xl bg-[#060709] border border-[#262930] pl-10 pr-3.5 text-sm text-white"
                   />
                 </div>
               </div>
@@ -207,7 +207,7 @@ export const AuthPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={busy}
-                className="pressable w-full min-h-[48px] rounded-xl bg-[#A3E635] hover:bg-[#BEF264] disabled:opacity-50 text-[#0E1013] font-bold text-sm"
+                className="pressable btn-electric-lime w-full min-h-[48px] rounded-full disabled:opacity-50 text-sm"
               >
                 {busy
                   ? 'Please wait...'
@@ -218,14 +218,14 @@ export const AuthPage: React.FC = () => {
             </form>
           )}
 
-          <div className="pt-3 border-t border-[#222731] text-center">
+          <div className="pt-3 border-t border-[#262930] text-center">
             <button
               type="button"
               onClick={() => {
                 enterGuestMode();
                 navigate('/');
               }}
-              className="pressable text-xs font-medium text-[#9CA3AF] hover:text-[#BEF264]"
+              className="pressable text-xs font-medium text-[#A5A5AA] hover:text-[#D4FF94]"
             >
               Or continue offline on this device without an account
             </button>

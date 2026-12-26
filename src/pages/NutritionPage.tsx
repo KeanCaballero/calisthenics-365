@@ -231,7 +231,7 @@ export const NutritionPage: React.FC = () => {
             percent={proteinPct}
             size={132}
             strokeWidth={10}
-            color="#A3E635"
+            color="#9FE823"
             label={`Target: ${proteinTarget.min}–${proteinTarget.max}g/day`}
             valueText={`${Math.round(totals.protein)}g`}
             subText={`${proteinPct}% of min`}
@@ -240,7 +240,7 @@ export const NutritionPage: React.FC = () => {
 
         <div className="md:col-span-8 space-y-3.5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A3E635]">
+            <p className="text-xs font-mono font-semibold uppercase tracking-widest text-[#9FE823]">
               Daily Protein Range (1.6–2.0 g/kg · {profile.weightKg} kg)
             </p>
             <div className="grid grid-cols-3 gap-2.5 mt-3 text-xs">
@@ -290,8 +290,8 @@ export const NutritionPage: React.FC = () => {
 
           <form onSubmit={handleAddEntry} className="space-y-3">
             <div>
-              <label className="block text-xs text-[#9CA3AF] mb-1">Meal Category</label>
-              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#101216] border border-[#262B35]">
+              <label className="block text-xs text-[#A5A5AA] mb-1">Meal Category</label>
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#060709] border border-[#262930]">
                 {MEALS.map((m) => {
                   const active = meal === m;
                   return (
@@ -300,14 +300,14 @@ export const NutritionPage: React.FC = () => {
                       type="button"
                       onClick={() => setMeal(m)}
                       className={`pressable relative min-h-[38px] py-1.5 rounded-lg text-xs font-semibold ${
-                        active ? 'text-[#0E1013]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                        active ? 'text-[#090A0C]' : 'text-[#A5A5AA] hover:text-white'
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="nutrition-meal-pill"
                           transition={springs.snappy}
-                          className="absolute inset-0 rounded-lg bg-[#A3E635]"
+                          className="absolute inset-0 rounded-lg bg-[#9FE823]"
                         />
                       )}
                       <span className="relative z-10">{m}</span>
@@ -389,7 +389,7 @@ export const NutritionPage: React.FC = () => {
 
             <button
               type="submit"
-              className="pressable w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-2.5"
+              className="pressable btn-electric-lime w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-full text-sm py-2.5"
             >
               <Plus className="w-4 h-4" /> Add to {meal}
             </button>
@@ -443,10 +443,10 @@ export const NutritionPage: React.FC = () => {
                 key={cat}
                 type="button"
                 onClick={() => setFoodCategory(cat)}
-                className={`pressable shrink-0 min-h-[34px] px-3 rounded-lg text-xs font-medium border ${
+                className={`pressable shrink-0 min-h-[34px] px-3.5 rounded-full text-xs font-medium border ${
                   foodCategory === cat
-                    ? 'bg-[#A3E635] border-[#A3E635] text-[#0E1013] font-semibold'
-                    : 'bg-[#101216] border-[#262B35] text-[#9CA3AF]'
+                    ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] font-bold'
+                    : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
                 }`}
               >
                 {cat}

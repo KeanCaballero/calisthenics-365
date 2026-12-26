@@ -40,6 +40,7 @@ import {
 import { motionTokens, springs } from '../lib/motionTokens';
 import { evaluateAchievements } from '../services/achievements';
 import {
+  calculateAthleteXp,
   calculateBmi,
   calculateProteinTarget,
   calculateTrainingConsistency,
@@ -58,6 +59,7 @@ import {
   getLocalDateString,
 } from '../utils/dates';
 import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
+import { ChartTooltip } from '../components/ChartTooltip';
 import { ExerciseDetailModal } from '../components/ExerciseDetailModal';
 import {
   Badge,
@@ -199,6 +201,12 @@ export const DashboardPage: React.FC = () => {
     setLogs,
     achievementRecords
   );
+  const unlockedMilestonesCount = evaluatedAchievements.filter((a) => a.unlocked).length;
+  const athleteXp = calculateAthleteXp({
+    completedWorkoutsCount: completedSessions.length,
+    recoveryLogsCount: recoveryLogs.length,
+    unlockedAchievementsCount: unlockedMilestonesCount,
+  });
   const nextMilestone =
     evaluatedAchievements.find((a) => !a.unlocked && a.definition.category === 'Strength') ??
     evaluatedAchievements.find((a) => !a.unlocked);
@@ -260,10 +268,10 @@ export const DashboardPage: React.FC = () => {
               {uniqueTrainingDays} training {uniqueTrainingDays === 1 ? 'day' : 'days'} completed
             </Badge>
           </div>
-          <h1 className="text-4xl sm:text-5xl font-bold uppercase tracking-wide text-[#F3F4F6] leading-none">
-            {getGreeting()}, {profile.name}.
+          <h1 className="text-3xl sm:text-5xl font-display font-extrabold tracking-tight text-white leading-none">
+            {getGreeting()}, <span className="text-[#9FE823]">{profile.name}.</span>
           </h1>
-          <p className="text-sm text-[#9CA3AF] mt-1.5">
+          <p className="text-sm text-[#A5A5AA] mt-2">
             {profile.goal} · Home bodyweight progression
           </p>
         </div>
@@ -271,16 +279,16 @@ export const DashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             to="/recovery"
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#15181D] hover:bg-[#1E232B] border border-[#262B35] px-3.5 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
+            className="pressable inline-flex items-center gap-2 rounded-full bg-[#121418] hover:bg-[#1E2229] border border-[#262930] px-4 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
           >
-            <HeartPulse className="w-4 h-4 text-[#A3E635]" />
-            {todayRecovery ? 'Recovery Logged' : 'Daily Check-In'}
+            <HeartPulse className="w-4 h-4 text-[#9FE823]" />
+            {todayRecovery ? 'Recovery Logged (+15 XP)' : 'Daily Check-In'}
           </Link>
           <Link
             to="/nutrition"
-            className="pressable inline-flex items-center gap-2 rounded-xl bg-[#15181D] hover:bg-[#1E232B] border border-[#262B35] px-3.5 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
+            className="pressable inline-flex items-center gap-2 rounded-full bg-[#121418] hover:bg-[#1E2229] border border-[#262930] px-4 min-h-[44px] text-xs font-medium text-[#D1D5DB]"
           >
-            <span className="tabular-nums font-mono font-semibold text-[#A3E635]">
+            <span className="tabular-nums font-mono font-semibold text-[#9FE823]">
               {Math.round(todayProtein)}g
             </span>
             <span>
@@ -290,27 +298,66 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Athlete Rank & Deterministic XP Strip (matches landing page XP loop 1:1) */}
+      <Card className="p-4 sm:p-5 border-[#9FE823]/25 bg-gradient-to-r from-[#121610] via-[#121418] to-[#121418]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#213600]/80 border border-[#9FE823]/45 flex items-center justify-center shrink-0">
+              <Award className="w-5 h-5 text-[#9FE823]" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#9FE823]">
+                  Level {athleteXp.level} · {athleteXp.rankTitle}
+                </span>
+                <span className="rounded-full bg-[#090A0C] border border-[#262930] px-2 py-0.5 font-mono text-[10px] font-bold text-[#D4FF94] tabular-nums">
+                  {athleteXp.totalXp} XP
+                </span>
+              </div>
+              <p className="text-xs text-[#A5A5AA] mt-0.5">
+                +50 XP per workout · +15 XP per recovery check-in · +100 XP per milestone
+              </p>
+            </div>
+          </div>
+
+          <div className="sm:w-56 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="text-[#A5A5AA]">Next Level</span>
+              <span className="text-white tabular-nums">
+                {athleteXp.currentLevelXp} / {athleteXp.nextLevelXp} XP
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-[#1E2229] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#9FE823] transition-all duration-300"
+                style={{ width: `${Math.max(4, athleteXp.levelPercent)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </Card>
+
       {/* Self-Challenge (3m / 6m / 12m) & Auto-Intensity Switcher (Easy / Moderate / Hard / Max) */}
       <ChallengeIntensityBar profile={profile} />
 
       {/* B. Athletic Bento Hero: Today's Mission + Dual Animated Rings */}
       <div className="grid lg:grid-cols-12 gap-5">
-        <Card className="lg:col-span-7 flex flex-col justify-between border-[#2C3340] relative overflow-hidden">
+        <Card className="lg:col-span-7 flex flex-col justify-between border-[#262930] relative overflow-hidden">
           {/* Subtle top lime hairline accent */}
           <div
-            className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#A3E635]/70 via-[#A3E635]/20 to-transparent"
+            className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#9FE823]/80 via-[#9FE823]/25 to-transparent"
             aria-hidden="true"
           />
 
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-xs font-semibold uppercase tracking-widest text-[#A3E635]">
+              <span className="text-xs font-mono font-semibold uppercase tracking-widest text-[#9FE823]">
                 Today&apos;s Mission · {formatShortDate(todayStr)}
               </span>
               {todayCompleted ? (
                 <Badge tone="lime">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Completed Today
+                  Completed · +50 XP
                 </Badge>
               ) : (
                 <Badge tone={todayTemplate.type === 'cardio' ? 'sky' : 'neutral'}>
@@ -319,10 +366,10 @@ export const DashboardPage: React.FC = () => {
               )}
             </div>
 
-            <h2 className="text-3xl sm:text-4xl font-bold uppercase tracking-wide text-[#F3F4F6] leading-tight">
+            <h2 className="text-2xl sm:text-4xl font-display font-extrabold tracking-tight text-white leading-tight">
               {todayTemplate.name}
             </h2>
-            <p className="text-xs font-medium text-[#9CA3AF] mt-1">
+            <p className="text-xs font-medium text-[#A5A5AA] mt-1">
               {todayTemplate.subtitle}
             </p>
             <p className="text-sm text-[#D1D5DB] mt-3 leading-relaxed">
@@ -340,7 +387,7 @@ export const DashboardPage: React.FC = () => {
                       key={item.exerciseId}
                       type="button"
                       onClick={() => setSelectedExercise(ex)}
-                      className="pressable text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#101216] hover:bg-[#1E232B] border border-[#242934] text-[#D1D5DB]"
+                      className="pressable text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#060709] hover:bg-[#1E2229] border border-[#262930] text-[#D1D5DB]"
                     >
                       {ex.name}
                     </button>
@@ -349,28 +396,28 @@ export const DashboardPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-4 mt-4 text-xs text-[#9CA3AF]">
+            <div className="flex flex-wrap items-center gap-4 mt-4 text-xs text-[#A5A5AA]">
               <span className="inline-flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-[#A3E635]" />
+                <Clock className="w-4 h-4 text-[#9FE823]" />
                 {todayTemplate.estimatedDurationMin > 0
                   ? `~${todayTemplate.estimatedDurationMin} min`
                   : 'Full rest'}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Dumbbell className="w-4 h-4 text-[#A3E635]" />
+                <Dumbbell className="w-4 h-4 text-[#9FE823]" />
                 {todayTemplate.exercises.length}{' '}
                 {todayTemplate.exercises.length === 1 ? 'movement' : 'exercises'}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#222731]">
+          <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#262930]">
             {todayTemplate.type !== 'rest' ? (
               <>
                 <button
                   type="button"
                   onClick={() => navigate(`/workouts?start=${todayTemplate.id}`)}
-                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3 shadow-[0_8px_24px_-10px_rgba(163,230,53,0.65)]"
+                  className="pressable btn-electric-lime min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full text-sm px-6 py-3"
                 >
                   <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
                   {todayCompleted ? 'Log Another Session' : 'Start Workout'}
@@ -378,7 +425,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowWorkoutPreview(true)}
-                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] border border-[#2E3543] text-[#F3F4F6] font-medium text-sm px-4 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-medium text-sm px-5 py-3"
                 >
                   <Eye className="w-4 h-4" />
                   View Exercise Details
@@ -388,14 +435,14 @@ export const DashboardPage: React.FC = () => {
               <>
                 <Link
                   to="/recovery"
-                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-6 py-3"
+                  className="pressable btn-electric-lime min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full text-sm px-6 py-3"
                 >
                   <HeartPulse className="w-4 h-4" />
                   Log Recovery Check-In
                 </Link>
                 <Link
                   to="/workouts"
-                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F242D] hover:bg-[#29303C] text-[#F3F4F6] font-medium text-sm px-4 py-3"
+                  className="pressable min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-medium text-sm px-5 py-3"
                 >
                   Browse Workouts
                 </Link>
@@ -408,10 +455,10 @@ export const DashboardPage: React.FC = () => {
         <Card className="lg:col-span-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+              <h2 className="text-xl font-display font-bold tracking-tight text-white">
                 Weekly &amp; Daily Rings
               </h2>
-              <span className="text-xs font-mono text-[#9CA3AF]">
+              <span className="text-xs font-mono text-[#A5A5AA]">
                 {weekly.totalCompletedActive}/{weekly.totalPlannedActive} active
               </span>
             </div>
@@ -421,7 +468,7 @@ export const DashboardPage: React.FC = () => {
                 percent={weekly.completionPercent}
                 size={114}
                 strokeWidth={9}
-                color="#A3E635"
+                color="#9FE823"
                 label="Weekly Plan"
                 valueText={`${weekly.completionPercent}%`}
                 subText={`${weekly.completedStrength}/${weekly.plannedStrength} str · ${weekly.completedCardio}/${weekly.plannedCardio} car`}
@@ -431,7 +478,7 @@ export const DashboardPage: React.FC = () => {
                   percent={proteinPct}
                   size={114}
                   strokeWidth={9}
-                  color="#38BDF8"
+                  color="#C4F970"
                   label="Today's Protein"
                   valueText={`${Math.round(todayProtein)}g`}
                   subText={`of ${proteinTarget.min}–${proteinTarget.max}g`}
@@ -441,8 +488,8 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           {/* 7-day interactive rhythm strip */}
-          <div className="mt-4 pt-3.5 border-t border-[#222731]">
-            <div className="flex items-center justify-between text-[11px] text-[#9CA3AF] mb-2">
+          <div className="mt-4 pt-3.5 border-t border-[#262930]">
+            <div className="flex items-center justify-between text-[11px] text-[#A5A5AA] mb-2">
               <span>This Week (Mon–Sun)</span>
               <span>{weekly.recoveryDays} recovery logged</span>
             </div>
@@ -458,10 +505,10 @@ export const DashboardPage: React.FC = () => {
                     aria-label={`${formatWeekdayShort(d)} ${tpl.name}`}
                     className={`pressable rounded-xl py-2 px-1 text-center border ${
                       done
-                        ? 'bg-[#A3E635]/15 border-[#A3E635]/40 text-[#BEF264]'
+                        ? 'bg-[#213600]/80 border-[#9FE823]/45 text-[#D4FF94]'
                         : isToday
-                          ? 'bg-[#1F242D] border-[#A3E635]/65 text-[#F3F4F6]'
-                          : 'bg-[#101216] border-[#212630] text-[#9CA3AF]'
+                          ? 'bg-[#16191E] border-[#9FE823]/70 text-white'
+                          : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
                     }`}
                   >
                     <span className="text-[10px] block font-medium">
@@ -543,29 +590,22 @@ export const DashboardPage: React.FC = () => {
             <div className="h-48 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={weightSeries}>
-                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
+                  <XAxis dataKey="date" stroke="#71717A" fontSize={11} tickLine={false} />
                   <YAxis
-                    stroke="#6B7280"
+                    stroke="#71717A"
                     fontSize={11}
                     tickLine={false}
                     domain={['dataMin - 1', 'dataMax + 1']}
                     width={36}
                   />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15181D',
-                      border: '1px solid #2C323F',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
+                  <Tooltip content={<ChartTooltip unit="kg" valueLabel="Weight" />} />
                   <Line
                     type="monotone"
                     dataKey="weight"
-                    name="Weight (kg)"
-                    stroke="#A3E635"
+                    name="Weight"
+                    stroke="#9FE823"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#A3E635' }}
+                    dot={{ r: 3.5, fill: '#9FE823' }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -608,23 +648,16 @@ export const DashboardPage: React.FC = () => {
             <div className="h-48 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={pushupSeries}>
-                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#6B7280" fontSize={11} tickLine={false} width={32} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15181D',
-                      border: '1px solid #2C323F',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
+                  <XAxis dataKey="date" stroke="#71717A" fontSize={11} tickLine={false} />
+                  <YAxis stroke="#71717A" fontSize={11} tickLine={false} width={32} />
+                  <Tooltip content={<ChartTooltip unit="reps" valueLabel="Best Set" />} />
                   <Line
                     type="monotone"
                     dataKey="reps"
                     name="Max Reps"
-                    stroke="#A3E635"
+                    stroke="#9FE823"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#A3E635' }}
+                    dot={{ r: 3.5, fill: '#9FE823' }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -635,13 +668,13 @@ export const DashboardPage: React.FC = () => {
               title="Complete 2 push-up sessions to chart progress"
               description="Your real set logs will automatically populate this chart once you finish Workout A sessions."
               action={
-                <button
-                  type="button"
-                  onClick={() => navigate('/workouts?start=workout-a')}
-                  className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-xl bg-[#A3E635] text-[#0E1013]"
-                >
-                  Start Workout A
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/workouts?start=workout-a')}
+                    className="pressable btn-electric-lime inline-flex items-center gap-1.5 text-xs px-4 py-2.5 rounded-full"
+                  >
+                    Start Workout A
+                  </button>
               }
             />
           )}
@@ -735,25 +768,25 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* AI Coach Bridge Quick Shortcut */}
-      <Card className="border-[#A3E635]/25 bg-[#141916] flex flex-wrap items-center justify-between gap-4">
+      <Card className="border-[#9FE823]/25 bg-[#11150F] flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1 max-w-2xl">
           <div className="flex items-center gap-2">
             <Badge tone="lime">
               <Sparkles className="w-3 h-3" /> AI Coach Bridge
             </Badge>
-            <span className="text-[11px] text-[#9CA3AF]">ChatGPT 2-Way Export &amp; Import</span>
+            <span className="text-[11px] text-[#A5A5AA]">ChatGPT 2-Way Export &amp; Import</span>
           </div>
-          <p className="text-sm font-semibold text-[#F3F4F6]">
+          <p className="text-sm font-semibold text-white">
             Want ChatGPT to review your last 30 days or build a custom workout?
           </p>
-          <p className="text-xs text-[#9CA3AF]">
+          <p className="text-xs text-[#A5A5AA]">
             Copy a privacy-safe coaching packet in 1 tap, then paste ChatGPT&apos;s reply back to
             auto-add custom exercises and workouts.
           </p>
         </div>
         <Link
           to="/workouts?tab=ai"
-          className="pressable min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-bold text-xs px-4 py-2.5 shrink-0"
+          className="pressable btn-electric-lime min-h-[44px] inline-flex items-center gap-2 rounded-full text-xs px-5 py-2.5 shrink-0"
         >
           Open AI Coach Bridge <ArrowRight className="w-4 h-4" />
         </Link>
@@ -814,7 +847,7 @@ export const DashboardPage: React.FC = () => {
                 setShowWorkoutPreview(false);
                 navigate(`/workouts?start=${todayTemplate.id}`);
               }}
-              className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
+              className="pressable btn-electric-lime min-h-[44px] px-5 py-2 rounded-full text-sm"
             >
               Start Workout
             </button>

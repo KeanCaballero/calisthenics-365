@@ -106,10 +106,10 @@ export const RecoveryPage: React.FC = () => {
 
   const ringColor =
     readiness.label === 'Recover'
-      ? '#FB7185'
+      ? '#EF4444'
       : readiness.label === 'Moderate'
-        ? '#FBBF24'
-        : '#A3E635';
+        ? '#F59E0B'
+        : '#9FE823';
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,8 +145,8 @@ export const RecoveryPage: React.FC = () => {
 
     showToast({
       message: markedRecoveryDay
-        ? `Check-in saved & ${formatShortDate(date)} switched to Active Recovery`
-        : `Recovery check-in saved (Readiness ${readiness.score}/100)`,
+        ? `Check-in saved (+15 XP) & ${formatShortDate(date)} set to Recovery`
+        : `Recovery check-in saved (+15 XP · Readiness ${readiness.score}/100)`,
       tone: 'lime',
     });
   };
@@ -220,10 +220,10 @@ export const RecoveryPage: React.FC = () => {
 
               <div className="surface-inset rounded-xl p-3.5">
                 <div className="flex items-center justify-between text-xs mb-2">
-                  <span className="text-[#9CA3AF] flex items-center gap-1.5">
-                    <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Intake
+                  <span className="text-[#A5A5AA] flex items-center gap-1.5">
+                    <Droplets className="w-3.5 h-3.5 text-[#C4F970]" /> Water Intake
                   </span>
-                  <span className="font-mono font-bold text-[#F3F4F6] tabular-nums">
+                  <span className="font-mono font-bold text-white tabular-nums">
                     {waterLiters.toFixed(2)} L
                   </span>
                 </div>
@@ -234,10 +234,10 @@ export const RecoveryPage: React.FC = () => {
                   step={0.25}
                   value={waterLiters}
                   onChange={(e) => setWaterLiters(Number(e.target.value))}
-                  className="w-full accent-sky-400"
+                  className="w-full accent-[#9FE823]"
                 />
                 <div className="flex items-center justify-between gap-2 mt-2">
-                  <p className="text-[11px] text-[#6B7280]">Aim for ~2.0–3.0 L</p>
+                  <p className="text-[11px] text-[#71717A]">Aim for ~2.0–3.0 L</p>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -245,7 +245,7 @@ export const RecoveryPage: React.FC = () => {
                       onClick={() =>
                         setWaterLiters((w) => Math.max(0, Math.round((w - 0.25) * 100) / 100))
                       }
-                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-[#1F242D] hover:bg-[#29303C] text-[11px] font-semibold text-[#E5E7EB] inline-flex items-center gap-0.5"
+                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-[#16191E] hover:bg-[#1E2229] text-[11px] font-semibold text-[#E5E7EB] inline-flex items-center gap-0.5"
                     >
                       <Minus className="w-3 h-3" /> 250ml
                     </button>
@@ -255,7 +255,7 @@ export const RecoveryPage: React.FC = () => {
                       onClick={() =>
                         setWaterLiters((w) => Math.min(5, Math.round((w + 0.25) * 100) / 100))
                       }
-                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-0.5"
+                      className="pressable min-h-[32px] px-2.5 rounded-lg bg-[#213600]/80 hover:bg-[#213600] border border-[#9FE823]/35 text-[11px] font-semibold text-[#D4FF94] inline-flex items-center gap-0.5"
                     >
                       <Plus className="w-3 h-3" /> 250ml
                     </button>
@@ -380,9 +380,9 @@ export const RecoveryPage: React.FC = () => {
 
             <button
               type="submit"
-              className="pressable w-full min-h-[48px] rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm py-3"
+              className="pressable btn-electric-lime w-full min-h-[48px] rounded-full text-sm py-3"
             >
-              Save Recovery Check-In
+              Save Recovery Check-In · +15 XP
             </button>
           </form>
         </Card>

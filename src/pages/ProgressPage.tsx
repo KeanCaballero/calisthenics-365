@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  Award,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -23,13 +24,17 @@ import {
 import { EXERCISE_MAP } from '../data/exercises';
 import { db } from '../db/database';
 import {
+  useAchievementRecords,
   useBodyMeasurements,
   useProfile,
+  useRecoveryLogs,
   useSetLogs,
   useWorkoutSessions,
 } from '../hooks/useAppData';
 import { motionTokens } from '../lib/motionTokens';
+import { evaluateAchievements } from '../services/achievements';
 import {
+  calculateAthleteXp,
   calculateBmi,
   formatWeight,
   getExercisePersonalRecord,
@@ -41,6 +46,8 @@ import {
   getLocalDateString,
   getWeekDates,
 } from '../utils/dates';
+import { ChartTooltip } from '../components/ChartTooltip';
+import { OriginMenuSelect } from '../components/MicroInteractions';
 import { useToast } from '../components/ToastProvider';
 import {
   Badge,
@@ -56,7 +63,7 @@ const TRACKED_EXERCISES = [
   { id: 'bodyweight-squats', label: 'Bodyweight Squats', unit: 'reps' },
   { id: 'pike-pushups', label: 'Pike Push-ups', unit: 'reps' },
   { id: 'side-planks', label: 'Side Planks', unit: 'sec' },
-  { id: 'dead-bugs', label: 'Dead Bugs', unit: 'reps/side' },
+  { id: 'dead-bugs', label: 'Dead Bugs', unit: '/side' },
   { id: 'pull-ups', label: 'Pull-ups', unit: 'reps' },
 ];
 
@@ -66,6 +73,8 @@ export const ProgressPage: React.FC = () => {
   const sessions = useWorkoutSessions();
   const setLogs = useSetLogs();
   const measurements = useBodyMeasurements();
+  const recoveryLogs = useRecoveryLogs();
+  const achievementRecords = useAchievementRecords();
 
   const [rangeFilter, setRangeFilter] = useState<'weekly' | 'monthly'>('monthly');
   const [chartExerciseId, setChartExerciseId] = useState('standard-pushups');
@@ -244,19 +253,32 @@ export const ProgressPage: React.FC = () => {
   const latestWeight =
     measurements.find((m) => m.weightKg !== null)?.weightKg ?? profile.weightKg;
   const bmi = calculateBmi(profile.heightCm, latestWeight);
+  const unlockedMilestonesCount = evaluateAchievements(
+    profile,
+    sessions,
+    setLogs,
+    achievementRecords
+  ).filter((a) => a.unlocked).length;
+  const athleteXp = calculateAthleteXp({
+    completedWorkoutsCount: completedSessions.length,
+    recoveryLogsCount: recoveryLogs.length,
+    unlockedAchievementsCount: unlockedMilestonesCount,
+  });
+  const selectedExerciseMeta =
+    TRACKED_EXERCISES.find((ex) => ex.id === chartExerciseId) ?? TRACKED_EXERCISES[0];
 
   return (
     <div className="space-y-7">
       <SectionHeader
         title="Progress Tracker"
-        subtitle="Track real strength personal records, bodyweight and optional measurements, and workout history. All charts use your actual saved logs."
+        subtitle="Track real strength personal records, Athlete XP, bodyweight measurements, and workout history. All charts use your actual saved logs."
         action={
-          <div className="inline-flex rounded-xl bg-[#15181D] border border-[#262B35] p-1">
+          <div className="inline-flex rounded-full bg-[#121418] border border-[#262930] p-1">
             <button
               type="button"
               onClick={() => setRangeFilter('weekly')}
-              className={`pressable min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                rangeFilter === 'weekly' ? 'bg-[#A3E635] text-[#0E1013]' : 'text-[#9CA3AF]'
+              className={`pressable min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold ${
+                rangeFilter === 'weekly' ? 'bg-[#9FE823] text-[#090A0C]' : 'text-[#A5A5AA]'
               }`}
             >
               7 Days
@@ -264,8 +286,8 @@ export const ProgressPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setRangeFilter('monthly')}
-              className={`pressable min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                rangeFilter === 'monthly' ? 'bg-[#A3E635] text-[#0E1013]' : 'text-[#9CA3AF]'
+              className={`pressable min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold ${
+                rangeFilter === 'monthly' ? 'bg-[#9FE823] text-[#090A0C]' : 'text-[#A5A5AA]'
               }`}
             >
               30 Days
@@ -274,9 +296,56 @@ export const ProgressPage: React.FC = () => {
         }
       />
 
+      {/* Deterministic Athlete XP & Rank Breakdown */}
+      <Card className="border-[#9FE823]/25 bg-gradient-to-r from-[#121610] via-[#121418] to-[#121418]">
+        <div className="grid md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-5 flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#213600]/80 border border-[#9FE823]/45 flex items-center justify-center shrink-0">
+              <Award className="w-6 h-6 text-[#9FE823]" />
+            </div>
+            <div>
+              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#9FE823]">
+                Level {athleteXp.level} · {athleteXp.rankTitle}
+              </p>
+              <p className="font-display text-3xl font-extrabold text-white tabular-nums leading-tight">
+                {athleteXp.totalXp} XP
+              </p>
+              <p className="text-[11px] text-[#A5A5AA]">
+                {athleteXp.currentLevelXp} / {athleteXp.nextLevelXp} XP toward Level{' '}
+                {athleteXp.level + 1}
+              </p>
+            </div>
+          </div>
+
+          <div className="md:col-span-7 grid grid-cols-3 gap-2.5">
+            <div className="surface-inset rounded-xl p-3">
+              <p className="text-[11px] text-[#A5A5AA]">Workouts</p>
+              <p className="font-mono text-lg font-bold text-[#9FE823] tabular-nums mt-0.5">
+                +{athleteXp.workoutXp} XP
+              </p>
+              <p className="text-[10px] text-[#71717A]">50 XP / session</p>
+            </div>
+            <div className="surface-inset rounded-xl p-3">
+              <p className="text-[11px] text-[#A5A5AA]">Recovery</p>
+              <p className="font-mono text-lg font-bold text-[#C4F970] tabular-nums mt-0.5">
+                +{athleteXp.recoveryXp} XP
+              </p>
+              <p className="text-[10px] text-[#71717A]">15 XP / check-in</p>
+            </div>
+            <div className="surface-inset rounded-xl p-3">
+              <p className="text-[11px] text-[#A5A5AA]">Milestones</p>
+              <p className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
+                +{athleteXp.milestoneXp} XP
+              </p>
+              <p className="text-[10px] text-[#71717A]">100 XP / unlock</p>
+            </div>
+          </div>
+        </div>
+      </Card>
+
       {/* Strength Personal Records */}
       <section className="space-y-3">
-        <h2 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+        <h2 className="text-xl font-display font-bold tracking-tight text-white">
           Strength Personal Records
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -311,47 +380,45 @@ export const ProgressPage: React.FC = () => {
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#A3E635]" />
+              <h3 className="text-xl font-display font-bold tracking-tight text-white flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#9FE823]" />
                 Exercise Progression
               </h3>
-              <p className="text-xs text-[#9CA3AF]">Best set per completed session</p>
+              <p className="text-xs text-[#A5A5AA]">Best set per completed session</p>
             </div>
-            <select
-              aria-label="Select exercise for progression chart"
+            <OriginMenuSelect
+              ariaLabel="Select exercise for progression chart"
               value={chartExerciseId}
-              onChange={(e) => setChartExerciseId(e.target.value)}
-              className="min-h-[40px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-1.5 text-xs text-[#F3F4F6]"
-            >
-              {TRACKED_EXERCISES.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.label}
-                </option>
-              ))}
-            </select>
+              onChange={setChartExerciseId}
+              menuWidthClass="w-52"
+              options={TRACKED_EXERCISES.map((ex) => ({
+                value: ex.id,
+                label: ex.label,
+              }))}
+            />
           </div>
 
           {exerciseChartData.length >= 2 ? (
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={exerciseChartData}>
-                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#6B7280" fontSize={11} tickLine={false} width={34} />
+                  <XAxis dataKey="date" stroke="#71717A" fontSize={11} tickLine={false} />
+                  <YAxis stroke="#71717A" fontSize={11} tickLine={false} width={34} />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15181D',
-                      border: '1px solid #2C323F',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
+                    content={
+                      <ChartTooltip
+                        unit={selectedExerciseMeta.unit}
+                        valueLabel="Best Set"
+                      />
+                    }
                   />
                   <Line
                     type="monotone"
                     dataKey="best"
                     name="Best Set"
-                    stroke="#A3E635"
+                    stroke="#9FE823"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#A3E635' }}
+                    dot={{ r: 3.5, fill: '#9FE823' }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -368,11 +435,11 @@ export const ProgressPage: React.FC = () => {
         <Card>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2">
-                <Scale className="w-4 h-4 text-[#A3E635]" />
+              <h3 className="text-xl font-display font-bold tracking-tight text-white flex items-center gap-2">
+                <Scale className="w-4 h-4 text-[#9FE823]" />
                 Bodyweight Trend
               </h3>
-              <p className="text-xs text-[#9CA3AF]">
+              <p className="text-xs text-[#A5A5AA]">
                 Current: {formatWeight(latestWeight, profile.unitSystem)} · Informational BMI {bmi.value}
               </p>
             </div>
@@ -382,29 +449,22 @@ export const ProgressPage: React.FC = () => {
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={weightChartData}>
-                  <XAxis dataKey="date" stroke="#6B7280" fontSize={11} tickLine={false} />
+                  <XAxis dataKey="date" stroke="#71717A" fontSize={11} tickLine={false} />
                   <YAxis
-                    stroke="#6B7280"
+                    stroke="#71717A"
                     fontSize={11}
                     tickLine={false}
                     domain={['dataMin - 1', 'dataMax + 1']}
                     width={36}
                   />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15181D',
-                      border: '1px solid #2C323F',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
+                  <Tooltip content={<ChartTooltip unit="kg" valueLabel="Weight" />} />
                   <Line
                     type="monotone"
                     dataKey="weight"
-                    name="Weight (kg)"
-                    stroke="#A3E635"
+                    name="Weight"
+                    stroke="#9FE823"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#A3E635' }}
+                    dot={{ r: 3.5, fill: '#9FE823' }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -422,28 +482,24 @@ export const ProgressPage: React.FC = () => {
       {/* Weekly Completion Bar Chart */}
       <Card>
         <div className="mb-4">
-          <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6]">
+          <h3 className="text-xl font-display font-bold tracking-tight text-white">
             Weekly Workout Completion (Last 6 Weeks)
           </h3>
-          <p className="text-xs text-[#9CA3AF]">
+          <p className="text-xs text-[#A5A5AA]">
             Completed strength and cardio sessions grouped by week
           </p>
         </div>
         <div className="h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={weeklyBars}>
-              <XAxis dataKey="label" stroke="#6B7280" fontSize={11} tickLine={false} />
-              <YAxis stroke="#6B7280" fontSize={11} tickLine={false} allowDecimals={false} width={28} />
+              <XAxis dataKey="label" stroke="#71717A" fontSize={11} tickLine={false} />
+              <YAxis stroke="#71717A" fontSize={11} tickLine={false} allowDecimals={false} width={28} />
               <Tooltip
-                contentStyle={{
-                  backgroundColor: '#15181D',
-                  border: '1px solid #2C323F',
-                  borderRadius: '12px',
-                  fontSize: '12px',
-                }}
+                cursor={{ fill: 'rgba(159,232,35,0.06)' }}
+                content={<ChartTooltip unit="sessions" />}
               />
-              <Bar dataKey="strength" name="Strength" fill="#A3E635" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="cardio" name="Cardio" fill="#38BDF8" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="strength" name="Strength" fill="#9FE823" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="cardio" name="Cardio" fill="#C4F970" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -452,98 +508,98 @@ export const ProgressPage: React.FC = () => {
       {/* Body Measurement Entry + Log */}
       <div className="grid lg:grid-cols-12 gap-5">
         <Card className="lg:col-span-5">
-          <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] mb-1">
+          <h3 className="text-xl font-display font-bold tracking-tight text-white mb-1">
             Log Body Measurements
           </h3>
-          <p className="text-xs text-[#9CA3AF] mb-4">
+          <p className="text-xs text-[#A5A5AA] mb-4">
             All fields are optional. Progress photos stay strictly on your device and are never required.
           </p>
 
           <form onSubmit={handleSaveMeasurement} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Date</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Date</label>
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Weight (kg)</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Weight (kg)</label>
                 <input
                   type="number"
                   step="0.1"
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
                   placeholder="55.0"
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Waist (cm)</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Waist (cm)</label>
                 <input
                   type="number"
                   step="0.1"
                   value={waistCm}
                   onChange={(e) => setWaistCm(e.target.value)}
                   placeholder="Optional"
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Chest (cm)</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Chest (cm)</label>
                 <input
                   type="number"
                   step="0.1"
                   value={chestCm}
                   onChange={(e) => setChestCm(e.target.value)}
                   placeholder="Optional"
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Arm (cm)</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Arm (cm)</label>
                 <input
                   type="number"
                   step="0.1"
                   value={armCm}
                   onChange={(e) => setArmCm(e.target.value)}
                   placeholder="Optional"
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#9CA3AF] mb-1">Thigh (cm)</label>
+                <label className="block text-xs text-[#A5A5AA] mb-1">Thigh (cm)</label>
                 <input
                   type="number"
                   step="0.1"
                   value={thighCm}
                   onChange={(e) => setThighCm(e.target.value)}
                   placeholder="Optional"
-                  className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                  className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-[#9CA3AF] mb-1">Notes</label>
+              <label className="block text-xs text-[#A5A5AA] mb-1">Notes</label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Morning weigh-in, fasted..."
-                className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3 py-2 text-sm text-[#F3F4F6]"
+                className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
               />
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
-              <label className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium text-[#9CA3AF] hover:text-[#F3F4F6] cursor-pointer px-3.5 py-2 rounded-xl bg-[#101216] border border-[#262B35]">
-                <Camera className="w-4 h-4 text-[#A3E635]" />
+              <label className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium text-[#A5A5AA] hover:text-white cursor-pointer px-3.5 py-2 rounded-full bg-[#060709] border border-[#262930]">
+                <Camera className="w-4 h-4 text-[#9FE823]" />
                 {photoDataUrl ? 'Photo Attached' : 'Optional Photo'}
                 <input
                   type="file"
@@ -555,7 +611,7 @@ export const ProgressPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="pressable min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#0E1013] font-semibold text-sm px-5 py-2.5"
+                className="pressable btn-electric-lime min-h-[44px] inline-flex items-center gap-1.5 rounded-full text-sm px-5 py-2.5"
               >
                 <Plus className="w-4 h-4" /> Save Entry
               </button>
@@ -566,7 +622,7 @@ export const ProgressPage: React.FC = () => {
         </Card>
 
         <Card className="lg:col-span-7">
-          <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] mb-3">
+          <h3 className="text-xl font-display font-bold tracking-tight text-white mb-3">
             Saved Body Measurements ({measurements.length})
           </h3>
           {measurements.length === 0 ? (
@@ -623,8 +679,8 @@ export const ProgressPage: React.FC = () => {
 
       {/* Workout History with smooth AnimatePresence Accordion */}
       <Card>
-        <h3 className="text-xl font-bold uppercase tracking-wide text-[#F3F4F6] flex items-center gap-2 mb-4">
-          <History className="w-4 h-4 text-[#A3E635]" />
+        <h3 className="text-xl font-display font-bold tracking-tight text-white flex items-center gap-2 mb-4">
+          <History className="w-4 h-4 text-[#9FE823]" />
           Workout History ({completedSessions.length})
         </h3>
 
