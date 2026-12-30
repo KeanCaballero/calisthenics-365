@@ -1,18 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   Clock,
   Info,
+  Lock,
   Minus,
   Pause,
   Play,
   Plus,
   RefreshCw,
-  RotateCcw,
   SkipForward,
   Square,
   Timer,
@@ -24,8 +25,13 @@ import { EXERCISE_MAP, EXERCISES } from '../data/exercises';
 import { INTENSITY_PRESETS, getAdaptedTemplates } from '../data/program';
 import { db } from '../db/database';
 import { useAuth } from '../context/AuthContext';
+import { useGuidedWorkoutEngine } from '../hooks/useGuidedWorkoutEngine';
 import { motionTokens, springs } from '../lib/motionTokens';
 import { syncAchievementsToDb } from '../services/achievements';
+import type {
+  GuidedEngineState,
+  GuidedExercisePlanItem,
+} from '../services/guidedWorkoutEngine';
 import { evaluateExerciseProgression } from '../services/progression';
 import type {
   AchievementRecord,
@@ -36,18 +42,18 @@ import type {
   SkippedExercise,
   SubstitutedExercise,
   TemplateExercise,
+  TrackingType,
   UserProfile,
   WorkoutSession,
   WorkoutTemplate,
 } from '../types';
-import { playRestCompleteChime, triggerHaptic } from '../utils/audio';
+import { triggerHaptic } from '../utils/audio';
 import { formatDuration, getLocalDateString } from '../utils/dates';
 import {
-  EXERCISE_TEMPO_PROFILES,
   getCoachPresetMeta,
   getCoachVoicePreset,
-  getHoldStopwatchVoiceCue,
-  getRestCountdownVoiceCue,
+  getExerciseTempoProfile,
+  getTempoPhaseIndex,
   getVoiceCoachEnabled,
   setVoiceCoachEnabled,
   speakCoach,
@@ -62,7 +68,6 @@ import {
   HoldToConfirmButton,
   NumberPop,
   OriginMenuSelect,
-  PulseConfirmButton,
 } from './MicroInteractions';
 import { useToast } from './ToastProvider';
 import {
@@ -98,6 +103,8 @@ export interface SavedWorkoutDraft {
   perceivedDifficulty: 1 | 2 | 3 | 4 | 5;
   sessionNotes: string;
   savedAt: string;
+  guidedState?: Partial<GuidedEngineState>;
+  sessionIntensity?: IntensityLevel;
 }
 
 export function loadWorkoutDraft(): SavedWorkoutDraft | null {
@@ -128,6 +135,67 @@ const EFFORT_OPTIONS = [
   { value: 'hard', label: 'Hard' },
   { value: 'max', label: 'Max' },
 ];
+
+function getUnitLabel(trackingType: TrackingType | undefined): string {
+  if (trackingType === 'seconds' || trackingType === 'seconds_per_side') return 'sec';
+  if (trackingType === 'minutes') return 'min';
+  return 'reps';
+}
+
+function getClampedBounds(item: TemplateExercise): { minTarget: number; maxTarget: number } {
+  const minTarget = Math.max(1, item.targetMin);
+  const maxTarget = Math.max(minTarget, item.targetMax);
+  return { minTarget, maxTarget };
+}
+
+function createInitialSetsForItem(
+  item: TemplateExercise,
+  intensity: IntensityLevel = 'moderate'
+): DraftSet[] {
+  const { minTarget } = getClampedBounds(item);
+  const defaultRir = intensity === 'easy' ? 3 : intensity === 'max' ? 1 : 2;
+  return Array.from({ length: Math.max(1, item.setsMin) }, (_, idx) => ({
+    setNumber: idx + 1,
+    plannedTarget: minTarget,
+    completedValue: minTarget,
+    rir: defaultRir,
+    completed: false,
+    difficulty: intensity,
+    notes: '',
+  }));
+}
+
+function buildGuidedPlan(
+  exercisesList: TemplateExercise[],
+  exMap: Record<string, Exercise>,
+  setsMap: Record<string, DraftSet[]>,
+  skippedList: SkippedExercise[]
+): GuidedExercisePlanItem[] {
+  const skippedIds = new Set(skippedList.map((s) => s.exerciseId));
+  return exercisesList.map((item) => {
+    const ex = exMap[item.exerciseId];
+    const sets = setsMap[item.exerciseId] ?? [];
+    const { minTarget, maxTarget } = getClampedBounds(item);
+    const setTargets = sets.map((s) => {
+      const raw = Number.isFinite(s.plannedTarget) && s.plannedTarget > 0
+        ? s.plannedTarget
+        : s.completedValue;
+      return Math.max(minTarget, Math.min(maxTarget, raw || minTarget));
+    });
+    const completedSetCount = sets.filter((s) => s.completed).length;
+
+    return {
+      exerciseId: item.exerciseId,
+      name: ex?.name ?? item.exerciseId,
+      illustrationKey: ex?.illustrationKey ?? 'pushup',
+      trackingType: item.trackingType,
+      restSeconds: item.restSeconds,
+      setTargets,
+      completedSetCount,
+      skipped: skippedIds.has(item.exerciseId),
+    };
+  });
+}
 
 interface Props {
   template: WorkoutTemplate;
@@ -166,18 +234,23 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const reduced = useReducedMotion();
   const { showToast } = useToast();
   const { user, syncNow } = useAuth();
-  const [sessionIntensity, setSessionIntensity] = useState<IntensityLevel>(
-    profile.intensityLevel ?? 'moderate'
-  );
 
-  const useDraft = initialDraft && initialDraft.templateId === template.id ? initialDraft : null;
+  const useDraft =
+    initialDraft && initialDraft.templateId === template.id ? initialDraft : null;
+
+  const [sessionIntensity, setSessionIntensity] = useState<IntensityLevel>(
+    () => useDraft?.sessionIntensity ?? profile.intensityLevel ?? 'moderate'
+  );
 
   const [sessionId] = useState(
-    () => useDraft?.sessionId ?? `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    () =>
+      useDraft?.sessionId ??
+      `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   );
   const [startedAt] = useState(() => useDraft?.startedAt ?? new Date().toISOString());
-  const [elapsedSeconds, setElapsedSeconds] = useState(() => useDraft?.elapsedSeconds ?? 0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(
+    () => useDraft?.elapsedSeconds ?? 0
+  );
 
   const [exercises, setExercises] = useState<TemplateExercise[]>(
     () => useDraft?.exercises ?? template.exercises.map((e) => ({ ...e }))
@@ -191,35 +264,18 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [setsByEx, setSetsByEx] = useState<Record<string, DraftSet[]>>(() => {
     if (useDraft?.setsByEx) return useDraft.setsByEx;
     const map: Record<string, DraftSet[]> = {};
+    const initIntensity = profile.intensityLevel ?? 'moderate';
     for (const item of template.exercises) {
-      map[item.exerciseId] = Array.from({ length: item.setsMin }, (_, idx) => ({
-        setNumber: idx + 1,
-        plannedTarget: item.targetMax,
-        completedValue: item.targetMin,
-        rir: 2,
-        completed: false,
-        difficulty: 'moderate',
-        notes: '',
-      }));
+      map[item.exerciseId] = createInitialSetsForItem(item, initIntensity);
     }
     return map;
   });
 
-  // Circular Rest Countdown Timer + Global Voice Coach Toggle
-  const [restTotalSeconds, setRestTotalSeconds] = useState<number>(60);
-  const [restSecondsLeft, setRestSecondsLeft] = useState<number>(0);
-  const [restRunning, setRestRunning] = useState(false);
+  // Global Voice Coach Toggle & Preset
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => getVoiceCoachEnabled());
   const [voicePresetId, setVoicePresetId] = useState<CoachVoicePresetId>(() =>
     getCoachVoicePreset()
   );
-  const lastSpokenRestRef = React.useRef<number | null>(null);
-  const lastSpokenHoldRef = React.useRef<number>(0);
-  const restCompletedHandledRef = React.useRef<boolean>(true);
-
-  // Built-in Isometric Hold Stopwatch
-  const [holdRunning, setHoldRunning] = useState(false);
-  const [holdSeconds, setHoldSeconds] = useState(0);
 
   // Modals & completion state
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
@@ -229,7 +285,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const [showStopConfirm, setShowStopConfirm] = useState(false);
   const [showVoiceModal, setShowVoiceModal] = useState(false);
 
-  const [phase, setPhase] = useState<'active' | 'summary'>('active');
+  const [phase, setPhase] = useState<'active' | 'review' | 'summary'>(() =>
+    useDraft?.guidedState?.phase === 'workout_complete' ? 'review' : 'active'
+  );
   const [perceivedDifficulty, setPerceivedDifficulty] = useState<1 | 2 | 3 | 4 | 5>(
     () => useDraft?.perceivedDifficulty ?? 3
   );
@@ -241,9 +299,94 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     newAchievements: AchievementRecord[];
   } | null>(null);
 
-  // Auto-save crash-safe workout draft while active
+  // Build guided plan from current session state
+  const plan = useMemo<GuidedExercisePlanItem[]>(
+    () => buildGuidedPlan(exercises, exerciseMap, setsByEx, skipped),
+    [exercises, exerciseMap, setsByEx, skipped]
+  );
+
+  const handleEngineSetCompleted = useCallback(
+    ({
+      exerciseId,
+      setIndex,
+      completedValue,
+      failedEarly,
+    }: {
+      exerciseId: string;
+      setIndex: number;
+      completedValue: number;
+      failedEarly: boolean;
+    }) => {
+      const setNumber = setIndex + 1;
+      setSetsByEx((prev) => ({
+        ...prev,
+        [exerciseId]: (prev[exerciseId] ?? []).map((s) =>
+          s.setNumber === setNumber
+            ? {
+                ...s,
+                completed: true,
+                completedValue,
+                ...(failedEarly ? { rir: 0, difficulty: 'max' as const } : {}),
+              }
+            : s
+        ),
+      }));
+    },
+    []
+  );
+
+  const handleEngineExercisePreview = useCallback((exerciseIndex: number) => {
+    setCurrentIndex((prev) => (prev === exerciseIndex ? prev : exerciseIndex));
+  }, []);
+
+  const handleEngineWorkoutComplete = useCallback(() => {
+    setPhase((prev) => (prev === 'summary' ? prev : 'review'));
+  }, []);
+
+  const handleEngineAutoPaused = useCallback(() => {
+    showToast({
+      message: 'Paused automatically while tab was hidden',
+      tone: 'neutral',
+    });
+  }, [showToast]);
+
+  const {
+    engine,
+    start,
+    togglePause,
+    triggerHitFailure,
+    extendRest,
+    onExerciseSkipped,
+    onExerciseSwapped,
+  } = useGuidedWorkoutEngine({
+    plan,
+    initialGuidedState: useDraft?.guidedState,
+    voiceEnabled,
+    onSetCompleted: handleEngineSetCompleted,
+    onExercisePreview: handleEngineExercisePreview,
+    onWorkoutComplete: handleEngineWorkoutComplete,
+    onAutoPaused: handleEngineAutoPaused,
+  });
+
+  // Sync currentIndex with engine.exerciseIndex whenever locked and not resting
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (engine.targetsLocked && engine.phase !== 'resting') {
+      setCurrentIndex((prev) =>
+        prev === engine.exerciseIndex ? prev : engine.exerciseIndex
+      );
+    }
+  }, [engine.targetsLocked, engine.phase, engine.exerciseIndex]);
+
+  // If engine reaches workout_complete while active, move to Pre-Save Review
+  useEffect(() => {
+    if (phase === 'active' && engine.phase === 'workout_complete') {
+      setPhase('review');
+    }
+  }, [phase, engine.phase]);
+
+  // Auto-save crash-safe workout draft while active or in review
+  useEffect(() => {
+    if (phase === 'summary') return;
     const draft: SavedWorkoutDraft = {
       sessionId,
       templateId: template.id,
@@ -257,6 +400,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       perceivedDifficulty,
       sessionNotes,
       savedAt: new Date().toISOString(),
+      guidedState: engine,
+      sessionIntensity,
     };
     try {
       window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -276,118 +421,23 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     substitutions,
     perceivedDifficulty,
     sessionNotes,
+    engine,
+    sessionIntensity,
   ]);
 
+  // Elapsed session timer ticks ONLY when active, locked, and unpaused
   useEffect(() => {
-    if (isPaused || phase !== 'active') return;
+    if (phase !== 'active' || !engine.targetsLocked || engine.isPaused) return;
     const id = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isPaused, phase]);
+  }, [phase, engine.targetsLocked, engine.isPaused]);
 
   // Stop any spoken coaching cleanly when leaving the workout screen
   useEffect(() => {
     return () => stopVoiceCoach();
   }, []);
-
-  // Announce exercise transition when Voice Coach is active
-  useEffect(() => {
-    if (phase !== 'active' || !voiceEnabled) return;
-    const item = exercises[currentIndex];
-    const ex = item ? exerciseMap[item.exerciseId] : undefined;
-    if (!item || !ex) return;
-
-    const unitWord = item.trackingType.includes('seconds')
-      ? 'seconds'
-      : item.trackingType === 'minutes'
-        ? 'minutes'
-        : 'reps';
-    const sideSuffix = item.trackingType.includes('per_side') ? ' per side' : '';
-    const rangeText =
-      item.targetMin === item.targetMax
-        ? `${item.targetMin} ${unitWord}${sideSuffix}`
-        : `${item.targetMin} to ${item.targetMax} ${unitWord}${sideSuffix}`;
-
-    const intro =
-      currentIndex === 0
-        ? `Starting ${template.name}. First up: ${ex.name}. ${item.setsMin} sets of ${rangeText}.`
-        : `Next exercise: ${ex.name}. ${item.setsMin} sets of ${rangeText}.`;
-
-    speakCoach(intro, { interrupt: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentIndex, phase]);
-
-  // Rest countdown ticker (pure 1s interval — zero side effects inside setState updater!)
-  useEffect(() => {
-    if (!restRunning) return;
-    const id = window.setInterval(() => {
-      setRestSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setRestRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [restRunning]);
-
-  // Rest countdown spoken milestones & completion chime (StrictMode-safe with ref guard)
-  useEffect(() => {
-    if (!restRunning && restSecondsLeft > 0) return;
-
-    if (restSecondsLeft === 0 && restTotalSeconds > 0 && !restCompletedHandledRef.current) {
-      restCompletedHandledRef.current = true;
-      lastSpokenRestRef.current = 0;
-      const cue = getRestCountdownVoiceCue(0, restTotalSeconds);
-      if (voiceEnabled) {
-        playRestCompleteChime();
-        if (cue) speakCoach(cue, { interrupt: true, rate: 1.08 });
-      }
-      triggerHaptic([120, 60, 120]);
-      showToast({ message: 'Rest complete — ready for your next set!', tone: 'lime' });
-      return;
-    }
-
-    if (restRunning && restSecondsLeft > 0 && lastSpokenRestRef.current !== restSecondsLeft) {
-      const cue = getRestCountdownVoiceCue(restSecondsLeft, restTotalSeconds);
-      if (cue) {
-        lastSpokenRestRef.current = restSecondsLeft;
-        if (voiceEnabled) {
-          speakCoach(cue, { interrupt: true, rate: 1.1 });
-        }
-      }
-    }
-  }, [restRunning, restSecondsLeft, restTotalSeconds, voiceEnabled, showToast]);
-
-  // Isometric hold stopwatch ticker (pure state update, zero side effects in updater)
-  useEffect(() => {
-    if (!holdRunning) return;
-    const id = window.setInterval(() => {
-      setHoldSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [holdRunning]);
-
-  // Isometric hold stopwatch spoken 10s & target-reached callouts (StrictMode-safe)
-  useEffect(() => {
-    if (!holdRunning || holdSeconds <= 0 || lastSpokenHoldRef.current === holdSeconds) return;
-    const targetSec = exercises[currentIndex]?.targetMin ?? 20;
-    const cue = getHoldStopwatchVoiceCue(holdSeconds, targetSec);
-    if (cue) {
-      lastSpokenHoldRef.current = holdSeconds;
-      if (voiceEnabled) {
-        speakCoach(cue, { interrupt: true });
-      }
-    }
-  }, [holdRunning, holdSeconds, currentIndex, exercises, voiceEnabled]);
-
-  useEffect(() => {
-    setHoldRunning(false);
-    setHoldSeconds(0);
-    lastSpokenHoldRef.current = 0;
-  }, [currentIndex]);
 
   const currentItem = exercises[currentIndex];
   const currentExercise = currentItem ? exerciseMap[currentItem.exerciseId] : undefined;
@@ -395,9 +445,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   const isCurrentSkipped = currentItem
     ? skipped.some((s) => s.exerciseId === currentItem.exerciseId)
     : false;
-  const isTimedHold =
-    currentItem?.trackingType === 'seconds' ||
-    currentItem?.trackingType === 'seconds_per_side';
 
   const progressionHint = useMemo(() => {
     if (!currentItem) return null;
@@ -424,7 +471,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       if (!hasEquipment) return false;
       return directIds.has(ex.id) || ex.category === currentExercise.category;
     });
-  }, [currentExercise, profile.availableEquipment]);
+  }, [currentExercise, allExercises, profile.availableEquipment]);
 
   const completedExercisesCount = useMemo(() => {
     return exercises.filter((item) => {
@@ -433,6 +480,164 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       return isSkip || (sets.length > 0 && sets.every((s) => s.completed));
     }).length;
   }, [exercises, skipped, setsByEx]);
+
+  const { completedSetsCount, totalCompletedVolume } = useMemo(() => {
+    let setsCount = 0;
+    let volume = 0;
+    for (const item of exercises) {
+      if (skipped.some((s) => s.exerciseId === item.exerciseId)) continue;
+      const sets = setsByEx[item.exerciseId] ?? [];
+      for (const s of sets) {
+        if (s.completed) {
+          setsCount++;
+          volume += s.completedValue;
+        }
+      }
+    }
+    return { completedSetsCount: setsCount, totalCompletedVolume: volume };
+  }, [exercises, skipped, setsByEx]);
+
+  const activePlanItem = plan[engine.exerciseIndex];
+  const activeSetTarget =
+    activePlanItem?.setTargets[engine.setIndex] ??
+    activePlanItem?.setTargets[0] ??
+    1;
+  const activeUnitLabel = getUnitLabel(activePlanItem?.trackingType);
+
+  const liveFailValue = useMemo(() => {
+    if (!activePlanItem) return 0;
+    switch (activePlanItem.trackingType) {
+      case 'reps':
+        return engine.completedRepsThisSide;
+      case 'reps_per_side':
+        if (engine.side === 'left' && engine.phase !== 'switch_side') {
+          return engine.completedRepsThisSide;
+        }
+        return Math.min(engine.leftSideCompleted, engine.completedRepsThisSide);
+      case 'seconds':
+        return Math.floor(engine.holdElapsedSeconds + 1e-6);
+      case 'seconds_per_side':
+        if (engine.side === 'left' && engine.phase !== 'switch_side') {
+          return Math.floor(engine.holdElapsedSeconds + 1e-6);
+        }
+        return Math.min(
+          engine.leftSideCompleted,
+          Math.floor(engine.holdElapsedSeconds + 1e-6)
+        );
+      case 'minutes':
+        return Math.floor((engine.holdElapsedSeconds + 1e-6) / 60);
+    }
+  }, [activePlanItem, engine]);
+
+  const liveFailLabel = useMemo(() => {
+    if (!activePlanItem) return '0';
+    if (
+      activePlanItem.trackingType === 'seconds' ||
+      activePlanItem.trackingType === 'seconds_per_side'
+    ) {
+      return `${liveFailValue}s`;
+    }
+    if (activePlanItem.trackingType === 'minutes') {
+      return `${liveFailValue} min`;
+    }
+    return `${liveFailValue} ${liveFailValue === 1 ? 'rep' : 'reps'}`;
+  }, [activePlanItem, liveFailValue]);
+
+  const upNextSummary = useMemo(() => {
+    if (!activePlanItem) return null;
+    if (
+      !activePlanItem.skipped &&
+      engine.setIndex + 1 < activePlanItem.setTargets.length
+    ) {
+      const nextTarget = activePlanItem.setTargets[engine.setIndex + 1];
+      return {
+        label: `Set #${engine.setIndex + 2} of ${activePlanItem.setTargets.length}`,
+        detail: `${activePlanItem.name} · ${nextTarget} ${getUnitLabel(activePlanItem.trackingType)}${
+          activePlanItem.trackingType.includes('per_side') ? ' / side' : ''
+        }`,
+      };
+    }
+    for (let i = engine.exerciseIndex + 1; i < plan.length; i++) {
+      const nextEx = plan[i];
+      if (!nextEx || nextEx.skipped || nextEx.setTargets.length === 0) continue;
+      const nextSetIdx = Math.max(0, nextEx.completedSetCount);
+      if (nextSetIdx < nextEx.setTargets.length) {
+        return {
+          label: `Next Exercise · Set #${nextSetIdx + 1}`,
+          detail: `${nextEx.name} · ${nextEx.setTargets[nextSetIdx]} ${getUnitLabel(nextEx.trackingType)}${
+            nextEx.trackingType.includes('per_side') ? ' / side' : ''
+          }`,
+        };
+      }
+    }
+    return null;
+  }, [plan, activePlanItem, engine.exerciseIndex, engine.setIndex]);
+
+  const lastCompletedSet = useMemo(() => {
+    const ref = engine.lastCompletedSetRef;
+    if (!ref) return null;
+    const setObj = (setsByEx[ref.exerciseId] ?? []).find(
+      (s) => s.setNumber === ref.setNumber
+    );
+    if (!setObj) return null;
+    return {
+      ref,
+      set: setObj,
+      exerciseName: exerciseMap[ref.exerciseId]?.name ?? ref.exerciseId,
+    };
+  }, [engine.lastCompletedSetRef, setsByEx, exerciseMap]);
+
+  const tempoProfile = useMemo(() => {
+    if (!currentExercise) return getExerciseTempoProfile('standard-pushups', 'pushup');
+    return getExerciseTempoProfile(currentExercise.id, currentExercise.illustrationKey);
+  }, [currentExercise]);
+
+  const controlledPhaseLabel = useMemo(() => {
+    if (!engine.targetsLocked) return undefined;
+    switch (engine.phase) {
+      case 'get_ready':
+        return 'Get in position';
+      case 'switch_side':
+        return 'Switch sides';
+      case 'active_rep': {
+        const idx = getTempoPhaseIndex(engine.repProgress, tempoProfile);
+        return tempoProfile.phases[idx] ?? tempoProfile.phases[0];
+      }
+      case 'active_hold':
+        return tempoProfile.phases[1] ?? tempoProfile.phases[0] ?? 'Hold steady';
+      case 'resting':
+        return 'Active recovery';
+      default:
+        return tempoProfile.phases[0];
+    }
+  }, [engine.targetsLocked, engine.phase, engine.repProgress, tempoProfile]);
+
+  const guidedBadge = useMemo(() => {
+    if (!engine.targetsLocked) return undefined;
+    const sidePrefix =
+      engine.side === 'left'
+        ? 'LEFT · '
+        : engine.side === 'right'
+          ? 'RIGHT · '
+          : '';
+    switch (engine.phase) {
+      case 'get_ready':
+        return `GET READY · ${Math.max(1, Math.ceil(engine.countdownSecondsLeft))}`;
+      case 'switch_side':
+        return `SWITCH SIDES · ${Math.max(1, Math.ceil(engine.countdownSecondsLeft))}`;
+      case 'active_rep':
+        return `${sidePrefix}REP ${engine.currentRep} / ${activeSetTarget}`;
+      case 'active_hold':
+        if (activePlanItem?.trackingType === 'minutes') {
+          return `${sidePrefix}${formatDuration(Math.floor(engine.holdElapsedSeconds))} / ${formatDuration(engine.holdTargetSeconds)}`;
+        }
+        return `${sidePrefix}${Math.floor(engine.holdElapsedSeconds)}s / ${engine.holdTargetSeconds}s`;
+      case 'resting':
+        return `REST ${Math.max(1, Math.ceil(engine.restSecondsLeft))}s`;
+      default:
+        return undefined;
+    }
+  }, [engine, activeSetTarget, activePlanItem]);
 
   const updateSet = (exerciseId: string, setNumber: number, patch: Partial<DraftSet>) => {
     setSetsByEx((prev) => ({
@@ -443,73 +648,41 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }));
   };
 
-  const startRest = (seconds: number) => {
-    restCompletedHandledRef.current = false;
-    lastSpokenRestRef.current = null;
-    setRestTotalSeconds(Math.max(1, seconds));
-    setRestSecondsLeft(seconds);
-    setRestRunning(true);
-  };
-
   const toggleVoiceCoach = () => {
-    setVoiceEnabled((prev) => {
-      const next = !prev;
-      setVoiceCoachEnabled(next);
-      if (next) {
-        speakCoach('Voice coach enabled.', { interrupt: true, force: true });
-      }
-      showToast({
-        message: next ? 'Voice Coach ON (tempo & countdowns)' : 'Voice Coach muted',
-        tone: next ? 'lime' : 'neutral',
-      });
-      return next;
+    const next = !voiceEnabled;
+    setVoiceEnabled(next);
+    setVoiceCoachEnabled(next);
+    if (next) {
+      speakCoach('Voice coach enabled.', { interrupt: true, force: true });
+    }
+    showToast({
+      message: next ? 'Voice Coach ON (tempo & countdowns)' : 'Voice Coach muted',
+      tone: next ? 'lime' : 'neutral',
     });
   };
 
-  const toggleSetCompleted = (exerciseId: string, setNumber: number, restSec: number) => {
-    const setsList = setsByEx[exerciseId] ?? [];
-    const existing = setsList.find((s) => s.setNumber === setNumber);
-    const nextCompleted = !existing?.completed;
-    updateSet(exerciseId, setNumber, { completed: nextCompleted });
-    if (nextCompleted) {
-      triggerHaptic(35);
-      const allNowDone = setsList.every((s) =>
-        s.setNumber === setNumber ? true : s.completed
-      );
-      if (restSec > 0) startRest(restSec);
-      if (voiceEnabled) {
-        if (allNowDone) {
-          speakCoach(
-            `Set ${setNumber} complete. Great job! ${
-              restSec > 0 ? `Rest ${restSec} seconds before the next exercise.` : ''
-            }`,
-            { interrupt: true }
-          );
-        } else {
-          speakCoach(
-            `Set ${setNumber} complete. ${restSec > 0 ? `Rest ${restSec} seconds.` : ''}`,
-            { interrupt: true }
-          );
-        }
-      }
-    }
-  };
-
   const addSet = (item: TemplateExercise) => {
+    if (engine.targetsLocked) return;
     setSetsByEx((prev) => {
       const list = prev[item.exerciseId] ?? [];
-      const nextNum = list.length + 1;
+      if (list.length >= item.setsMax) return prev;
+      const { minTarget } = getClampedBounds(item);
+      const lastTarget = list[list.length - 1]?.plannedTarget ?? minTarget;
+      const clampedTarget = Math.max(
+        minTarget,
+        Math.min(Math.max(minTarget, item.targetMax), lastTarget)
+      );
       return {
         ...prev,
         [item.exerciseId]: [
           ...list,
           {
-            setNumber: nextNum,
-            plannedTarget: item.targetMax,
-            completedValue: item.targetMin,
-            rir: 2,
+            setNumber: list.length + 1,
+            plannedTarget: clampedTarget,
+            completedValue: clampedTarget,
+            rir: sessionIntensity === 'easy' ? 3 : sessionIntensity === 'max' ? 1 : 2,
             completed: false,
-            difficulty: 'moderate',
+            difficulty: sessionIntensity,
             notes: '',
           },
         ],
@@ -517,29 +690,56 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     });
   };
 
-  const handleApplyHoldToNextSet = () => {
-    if (!currentItem || holdSeconds <= 0) return;
-    const nextUnfinished =
-      currentSets.find((s) => !s.completed) ?? currentSets[currentSets.length - 1];
-    if (!nextUnfinished) return;
-    updateSet(currentItem.exerciseId, nextUnfinished.setNumber, {
-      completedValue: holdSeconds,
+  const removeSet = (item: TemplateExercise) => {
+    if (engine.targetsLocked) return;
+    setSetsByEx((prev) => {
+      const list = prev[item.exerciseId] ?? [];
+      if (list.length <= item.setsMin) return prev;
+      return {
+        ...prev,
+        [item.exerciseId]: list.slice(0, -1),
+      };
     });
-    setHoldRunning(false);
-    showToast({
-      message: `Applied ${holdSeconds}s hold to Set #${nextUnfinished.setNumber}`,
-      tone: 'lime',
-    });
+  };
+
+  const adjustPreStartTarget = (
+    item: TemplateExercise,
+    setNumber: number,
+    delta: number
+  ) => {
+    if (engine.targetsLocked) return;
+    const { minTarget, maxTarget } = getClampedBounds(item);
+    setSetsByEx((prev) => ({
+      ...prev,
+      [item.exerciseId]: (prev[item.exerciseId] ?? []).map((s) => {
+        if (s.setNumber !== setNumber) return s;
+        const currentVal = s.plannedTarget || s.completedValue || minTarget;
+        const nextVal = Math.max(minTarget, Math.min(maxTarget, currentVal + delta));
+        return {
+          ...s,
+          plannedTarget: nextVal,
+          completedValue: nextVal,
+        };
+      }),
+    }));
   };
 
   const handleConfirmSkip = () => {
     if (!currentItem) return;
-    setSkipped((prev) => [
-      ...prev.filter((s) => s.exerciseId !== currentItem.exerciseId),
-      { exerciseId: currentItem.exerciseId, reason: skipReason.trim() || 'Skipped by user' },
-    ]);
+    const nextSkipped: SkippedExercise[] = [
+      ...skipped.filter((s) => s.exerciseId !== currentItem.exerciseId),
+      {
+        exerciseId: currentItem.exerciseId,
+        reason: skipReason.trim() || 'Skipped by user',
+      },
+    ];
+    setSkipped(nextSkipped);
     setShowSkipModal(false);
-    if (currentIndex < exercises.length - 1) {
+
+    if (engine.targetsLocked) {
+      const nextPlan = buildGuidedPlan(exercises, exerciseMap, setsByEx, nextSkipped);
+      onExerciseSkipped(nextPlan);
+    } else if (currentIndex < exercises.length - 1) {
       setCurrentIndex((i) => i + 1);
     }
   };
@@ -554,35 +754,38 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       targetMax: replacement.defaultTargetMax,
       trackingType: replacement.trackingType,
     };
-    setExercises((prev) => prev.map((it, i) => (i === currentIndex ? updatedItem : it)));
+    const nextExercises = exercises.map((it, i) =>
+      i === currentIndex ? updatedItem : it
+    );
+    const nextSetsByEx: Record<string, DraftSet[]> = {
+      ...setsByEx,
+      [replacement.id]: createInitialSetsForItem(updatedItem, sessionIntensity),
+    };
+
+    setExercises(nextExercises);
     setSubstitutions((prev) => [
       ...prev,
       { originalId: oldId, replacementId: replacement.id },
     ]);
-    setSetsByEx((prev) => ({
-      ...prev,
-      [replacement.id]: Array.from({ length: updatedItem.setsMin }, (_, idx) => ({
-        setNumber: idx + 1,
-        plannedTarget: updatedItem.targetMax,
-        completedValue: updatedItem.targetMin,
-        rir: 2,
-        completed: false,
-        difficulty: 'moderate',
-        notes: '',
-      })),
-    }));
+    setSetsByEx(nextSetsByEx);
     setShowSubModal(false);
     showToast({ message: `Swapped to ${replacement.name}`, tone: 'lime' });
+
+    if (engine.targetsLocked) {
+      const nextPlan = buildGuidedPlan(nextExercises, exerciseMap, nextSetsByEx, skipped);
+      onExerciseSwapped(nextPlan);
+    }
   };
 
   const handleDiscard = () => {
+    stopVoiceCoach();
     clearWorkoutDraft();
     showToast({ message: 'Workout draft discarded', tone: 'neutral' });
     onCancel();
   };
 
   const handleSwitchSessionIntensity = async (nextLevel: IntensityLevel) => {
-    if (nextLevel === sessionIntensity) return;
+    if (engine.targetsLocked || nextLevel === sessionIntensity) return;
     setSessionIntensity(nextLevel);
     await db.profile.update('default', {
       intensityLevel: nextLevel,
@@ -599,15 +802,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           const existing = prev[item.exerciseId];
           const hasAnyDone = existing?.some((s) => s.completed);
           if (!existing || !hasAnyDone) {
-            nextMap[item.exerciseId] = Array.from({ length: item.setsMin }, (_, idx) => ({
-              setNumber: idx + 1,
-              plannedTarget: item.targetMax,
-              completedValue: item.targetMin,
-              rir: nextLevel === 'easy' ? 3 : nextLevel === 'max' ? 1 : 2,
-              completed: false,
-              difficulty: nextLevel,
-              notes: '',
-            }));
+            nextMap[item.exerciseId] = createInitialSetsForItem(item, nextLevel);
           }
         }
         return nextMap;
@@ -716,6 +911,111 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }
   };
 
+  // Pre-Save Review Phase
+  if (phase === 'review') {
+    return (
+      <Card className="max-w-2xl mx-auto space-y-6 border-[#9FE823]/40 bg-gradient-to-b from-[#131810] to-[#121418]">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <AnimatedCheckmark size={52} />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="lime">Guided Session Finished</Badge>
+                <Badge tone="neutral">Pre-Save Review</Badge>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-white mt-1.5">
+                {template.name}
+              </h2>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="surface-inset rounded-xl p-4">
+            <p className="text-xs text-[#A5A5AA]">Duration</p>
+            <p className="text-2xl font-bold font-display tabular-nums mt-0.5 text-white">
+              {formatDuration(Math.max(60, elapsedSeconds))}
+            </p>
+          </div>
+          <div className="surface-inset rounded-xl p-4">
+            <p className="text-xs text-[#A5A5AA]">Completed Sets</p>
+            <p className="text-3xl font-bold font-display text-[#9FE823] mt-0.5">
+              {completedSetsCount}
+            </p>
+          </div>
+          <div className="surface-inset rounded-xl p-4">
+            <p className="text-xs text-[#A5A5AA]">Total Volume</p>
+            <p className="text-3xl font-bold font-display text-white mt-0.5">
+              {totalCompletedVolume}
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-[#9CA3AF] mb-1.5">
+              Overall Session Difficulty (1 = Very Light, 5 = Maximal)
+            </label>
+            <div className="flex gap-2">
+              {([1, 2, 3, 4, 5] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setPerceivedDifficulty(lvl)}
+                  className={`pressable flex-1 min-h-[44px] rounded-xl text-sm font-semibold border ${
+                    perceivedDifficulty === lvl
+                      ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C]'
+                      : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
+                  }`}
+                >
+                  {lvl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="review-session-notes"
+              className="block text-xs font-medium text-[#9CA3AF] mb-1.5"
+            >
+              Workout Notes (technique cues, energy, form checks)
+            </label>
+            <input
+              id="review-session-notes"
+              type="text"
+              value={sessionNotes}
+              onChange={(e) => setSessionNotes(e.target.value)}
+              placeholder="e.g. Push-ups felt crisp with 2 reps in reserve..."
+              className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2 text-sm text-[#F3F4F6]"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#262930]">
+          <HoldToConfirmButton
+            label="Hold to Discard"
+            holdingLabel="Discarding..."
+            onConfirm={handleDiscard}
+            tone="rose"
+          />
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleCompleteWorkout}
+            className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm"
+          >
+            <BlurIconSwap stateKey={saving ? 'saving' : 'ready'}>
+              <CheckCircle2 className="w-4 h-4" />
+            </BlurIconSwap>
+            {saving ? 'Saving Session...' : 'Save & Claim +50 XP'}
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
+  // Final Celebration Summary Phase
   if (phase === 'summary' && savedSummary) {
     const earnedXp = 50 + savedSummary.newAchievements.length * 100;
     return (
@@ -794,17 +1094,15 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     );
   }
 
-  const unitLabel =
-    currentItem?.trackingType === 'seconds' || currentItem?.trackingType === 'seconds_per_side'
-      ? 'sec'
-      : currentItem?.trackingType === 'minutes'
-        ? 'min'
-        : 'reps';
+  const unitLabel = getUnitLabel(currentItem?.trackingType);
+  const canModifyExercise = !engine.targetsLocked || engine.isPaused;
 
-  const restRingRadius = 22;
+  const restRingRadius = 38;
   const restRingCircumference = 2 * Math.PI * restRingRadius;
   const restProgress =
-    restSecondsLeft > 0 && restTotalSeconds > 0 ? restSecondsLeft / restTotalSeconds : 0;
+    engine.restSecondsLeft > 0 && engine.restTotalSeconds > 0
+      ? Math.min(1, engine.restSecondsLeft / engine.restTotalSeconds)
+      : 0;
   const restDashOffset = restRingCircumference * (1 - restProgress);
 
   return (
@@ -813,9 +1111,16 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       <Card className="flex flex-wrap items-center justify-between gap-3 py-4 border-[#262930]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#9FE823] shadow-[0_0_8px_#9FE823]" aria-hidden="true" />
+            <span
+              className="w-2 h-2 rounded-full bg-[#9FE823] shadow-[0_0_8px_#9FE823]"
+              aria-hidden="true"
+            />
             <p className="text-[11px] text-[#9FE823] font-mono font-semibold uppercase tracking-[0.14em]">
-              Training Focus Mode · Auto-Saved
+              {engine.targetsLocked
+                ? engine.isPaused
+                  ? 'Strict Guided Mode · Paused'
+                  : 'Strict Guided Mode · Live'
+                : 'Pre-Start Setup · Configure Targets'}
             </p>
           </div>
           <h2 className="text-2xl font-display font-extrabold tracking-tight text-white mt-0.5">
@@ -858,12 +1163,17 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </div>
           <button
             type="button"
-            onClick={() => setIsPaused((p) => !p)}
-            aria-label={isPaused ? 'Resume workout timer' : 'Pause workout timer'}
-            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white"
+            disabled={!engine.targetsLocked}
+            onClick={() => togglePause()}
+            aria-label={engine.isPaused ? 'Resume guided workout' : 'Pause guided workout'}
+            className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <BlurIconSwap stateKey={isPaused ? 'play' : 'pause'}>
-              {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            <BlurIconSwap stateKey={engine.isPaused ? 'play' : 'pause'}>
+              {engine.isPaused ? (
+                <Play className="w-4 h-4" />
+              ) : (
+                <Pause className="w-4 h-4" />
+              )}
             </BlurIconSwap>
           </button>
           <button
@@ -877,20 +1187,88 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
       </Card>
 
+      {/* Paused Banner when locked & paused */}
+      {engine.targetsLocked && engine.isPaused && (
+        <div className="rounded-2xl bg-amber-500/12 border border-amber-400/35 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Pause className="w-5 h-5 text-amber-300 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-amber-200">Workout Paused</p>
+              <p className="text-xs text-amber-200/75">
+                Timer and rep pacer are frozen. You can resume, swap, or skip this exercise.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => togglePause(false)}
+              className="pressable btn-electric-lime min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" /> Resume
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStopConfirm(true)}
+              className="pressable min-h-[42px] px-4 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-200"
+            >
+              End Workout
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pre-Start Strict Mode CTA Banner */}
+      {engine.phase === 'pre_start' && (
+        <div className="rounded-2xl bg-gradient-to-r from-[#182606] via-[#131910] to-[#121418] border border-[#9FE823]/40 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">
+              Ready for Hands-Free Guided Coaching?
+            </p>
+            <p className="text-xs text-[#A5A5AA] mt-0.5">
+              Adjust intensity, sets, and targets below. Once started, targets lock and the coach paces every rep and rest automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={start}
+            className="pressable btn-electric-lime min-h-[48px] px-6 rounded-full text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_8px_24px_-8px_rgba(159,232,35,0.65)]"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Start Guided Workout (Strict Mode)
+          </button>
+        </div>
+      )}
+
       {/* Live In-Session Auto-Intensity Pill Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-2xl bg-[#121418] border border-[#262930] px-4 py-2.5">
-        <span className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA]">
-          Auto-Scale Workout:
-        </span>
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-full bg-[#060709] border border-[#262930] w-full sm:w-72">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA]">
+            Auto-Scale Workout:
+          </span>
+          {engine.targetsLocked && (
+            <Badge tone="neutral">
+              <span className="inline-flex items-center gap-1">
+                <Lock className="w-3 h-3 text-[#9FE823]" />
+                Locked in Strict Mode
+              </span>
+            </Badge>
+          )}
+        </div>
+        <div
+          className={`grid grid-cols-4 gap-1 p-0.5 rounded-full bg-[#060709] border border-[#262930] w-full sm:w-72 ${
+            engine.targetsLocked ? 'opacity-60' : ''
+          }`}
+        >
           {INTENSITY_PRESETS.map((preset) => {
             const active = sessionIntensity === preset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
+                disabled={engine.targetsLocked}
                 onClick={() => handleSwitchSessionIntensity(preset.id)}
-                className={`pressable relative min-h-[34px] rounded-full text-[11px] font-bold ${
+                className={`pressable relative min-h-[34px] rounded-full text-[11px] font-bold disabled:cursor-not-allowed ${
                   active
                     ? preset.id === 'max'
                       ? 'text-white'
@@ -925,7 +1303,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         <div className="flex items-center justify-between text-xs text-[#A5A5AA]">
           <span>
             Exercise {currentIndex + 1} of {exercises.length}{' '}
-            <span className="hidden sm:inline text-[#71717A]">· Swipe card to switch</span>
+            {!engine.targetsLocked && (
+              <span className="hidden sm:inline text-[#71717A]">
+                · Swipe card to preview
+              </span>
+            )}
           </span>
           <span className="font-mono tabular-nums text-white">
             {completedExercisesCount} / {exercises.length} completed
@@ -942,8 +1324,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
               <button
                 key={`${item.exerciseId}-${idx}`}
                 type="button"
-                onClick={() => setCurrentIndex(idx)}
-                className={`pressable shrink-0 min-h-[40px] px-4 py-1.5 rounded-full text-xs font-medium border ${
+                disabled={engine.targetsLocked}
+                onClick={() => {
+                  if (!engine.targetsLocked) setCurrentIndex(idx);
+                }}
+                className={`pressable shrink-0 min-h-[40px] px-4 py-1.5 rounded-full text-xs font-medium border disabled:cursor-default ${
                   active
                     ? 'bg-[#213600]/80 border-[#9FE823]/55 text-[#D4FF94]'
                     : allDone
@@ -960,111 +1345,16 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Circular SVG Rest Countdown Ring Bar */}
-      <div className="surface-inset rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
-            <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
-              <circle
-                cx="28"
-                cy="28"
-                r={restRingRadius}
-                fill="none"
-                stroke="#1E2229"
-                strokeWidth="4.5"
-              />
-              <motion.circle
-                cx="28"
-                cy="28"
-                r={restRingRadius}
-                fill="none"
-                stroke="#9FE823"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-                strokeDasharray={restRingCircumference}
-                animate={{ strokeDashoffset: restDashOffset }}
-                transition={{ duration: 0.3, ease: 'linear' }}
-                style={{ rotate: -90, transformOrigin: 'center' }}
-              />
-            </svg>
-            <Timer
-              className={`w-4 h-4 absolute ${
-                restRunning ? 'text-[#9FE823]' : 'text-[#71717A]'
-              }`}
-            />
-          </div>
-          <div>
-            <p className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA] font-semibold">
-              Rest Countdown
-            </p>
-            <p className="text-2xl font-extrabold font-display tabular-nums text-white leading-tight">
-              {restSecondsLeft > 0 ? formatDuration(restSecondsLeft) : 'Ready'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const target = currentItem?.restSeconds || 60;
-              startRest(target);
-              if (voiceEnabled) {
-                speakCoach(`Rest ${target} seconds.`, { interrupt: true });
-              }
-            }}
-            className="pressable min-h-[40px] px-4 py-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white"
-          >
-            Start {currentItem?.restSeconds || 60}s
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRestSecondsLeft((s) => s + 15);
-              setRestTotalSeconds((t) => Math.max(t, restSecondsLeft + 15));
-            }}
-            className="pressable min-h-[40px] px-3.5 py-2 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-mono text-white"
-          >
-            +15s
-          </button>
-          <button
-            type="button"
-            onClick={toggleVoiceCoach}
-            aria-label={voiceEnabled ? 'Mute voice and rest chime' : 'Unmute voice and rest chime'}
-            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
-          >
-            <BlurIconSwap stateKey={voiceEnabled ? 'sound' : 'muted'}>
-              {voiceEnabled ? (
-                <Volume2 className="w-4 h-4 text-[#9FE823]" />
-              ) : (
-                <VolumeX className="w-4 h-4" />
-              )}
-            </BlurIconSwap>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              restCompletedHandledRef.current = true;
-              setRestRunning(false);
-              setRestSecondsLeft(0);
-            }}
-            aria-label="Reset rest timer"
-            className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Swipeable Current Exercise Card with Animated Biomechanical Demo */}
+      {/* Current Exercise Card with Synchronized Biomechanical Athlete */}
       <AnimatePresence mode="wait">
         {currentItem && currentExercise && (
           <motion.div
             key={currentItem.exerciseId}
-            drag={reduced ? false : 'x'}
+            drag={reduced || engine.targetsLocked ? false : 'x'}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.14}
             onDragEnd={(_, info) => {
+              if (engine.targetsLocked) return;
               if (info.offset.x < -75 || info.velocity.x < -450) {
                 if (currentIndex < exercises.length - 1) setCurrentIndex((i) => i + 1);
               } else if (info.offset.x > 75 || info.velocity.x > 450) {
@@ -1085,12 +1375,20 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   <ExerciseIllustration
                     kind={currentExercise.illustrationKey}
                     exerciseName={currentExercise.name}
-                    interactive
+                    interactive={!engine.targetsLocked}
                     voiceAllowed={voiceEnabled}
                     onEnableVoice={() => {
                       setVoiceEnabled(true);
                       setVoiceCoachEnabled(true);
                     }}
+                    controlledProgress={
+                      engine.targetsLocked ? engine.repProgress : undefined
+                    }
+                    controlledPhaseLabel={controlledPhaseLabel}
+                    controlledTempoLabel={
+                      engine.targetsLocked ? tempoProfile.label : undefined
+                    }
+                    guidedBadge={guidedBadge}
                     className="w-full h-60"
                   />
                 </div>
@@ -1105,9 +1403,8 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const tempo = EXERCISE_TEMPO_PROFILES[currentExercise.illustrationKey];
                           speakCoach(
-                            `${currentExercise.name}. ${tempo?.spokenIntro ?? ''} ${currentExercise.breathingGuidance}`,
+                            `${currentExercise.name}. ${tempoProfile.spokenIntro} ${currentExercise.breathingGuidance}`,
                             { interrupt: true, force: true }
                           );
                         }}
@@ -1124,15 +1421,27 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={!canModifyExercise}
+                        title={
+                          !canModifyExercise
+                            ? 'Pause workout to swap exercise'
+                            : 'Swap exercise'
+                        }
                         onClick={() => setShowSubModal(true)}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <RefreshCw className="w-3.5 h-3.5" /> Swap
                       </button>
                       <button
                         type="button"
+                        disabled={!canModifyExercise}
+                        title={
+                          !canModifyExercise
+                            ? 'Pause workout to skip exercise'
+                            : 'Skip exercise'
+                        }
                         onClick={() => setShowSkipModal(true)}
-                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA]"
+                        className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-[#A5A5AA] disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <SkipForward className="w-3.5 h-3.5" /> Skip
                       </button>
@@ -1144,13 +1453,14 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       {currentExercise.name}
                     </h3>
                     <p className="text-xs font-mono text-[#A5A5AA] mt-1">
-                      Target: {currentItem.setsMin}–{currentItem.setsMax} sets ×{' '}
-                      {currentItem.targetMin}
+                      Allowed Range: {currentItem.setsMin}–{currentItem.setsMax} sets ×{' '}
+                      {Math.max(1, currentItem.targetMin)}
                       {currentItem.targetMax !== currentItem.targetMin
                         ? `–${currentItem.targetMax}`
                         : ''}{' '}
                       {unitLabel}
-                      {currentItem.trackingType.includes('per_side') ? ' per side' : ''}
+                      {currentItem.trackingType.includes('per_side') ? ' per side' : ''} ·{' '}
+                      {currentItem.restSeconds}s rest
                     </p>
                   </div>
 
@@ -1171,262 +1481,564 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Built-in Isometric Hold Stopwatch for timed exercises */}
-              {isTimedHold && !isCurrentSkipped && (
-                <div className="rounded-xl bg-[#11150F] border border-[#9FE823]/30 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-mono uppercase tracking-wider font-semibold text-[#9FE823]">
-                      Isometric Hold Stopwatch
-                    </p>
-                    <p className="text-3xl font-extrabold font-display tabular-nums text-white">
-                      <NumberPop value={`${holdSeconds}s`} />
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHoldRunning((r) => {
-                          const next = !r;
-                          if (voiceEnabled) {
-                            if (next) {
-                              speakCoach('Hold started. Breathe steady.', { interrupt: true });
-                            } else {
-                              speakCoach(`Hold complete. ${holdSeconds} seconds.`, { interrupt: true });
-                            }
-                          }
-                          return next;
-                        })
-                      }
-                      className="pressable btn-electric-lime min-h-[44px] px-4 rounded-full text-xs inline-flex items-center gap-1.5"
-                    >
-                      {holdRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                      {holdRunning ? 'Stop Hold' : 'Start Hold'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={holdSeconds === 0}
-                      onClick={handleApplyHoldToNextSet}
-                      className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] border border-[#262930] disabled:opacity-40 text-xs font-semibold text-[#D4FF94]"
-                    >
-                      Apply to Set
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHoldRunning(false);
-                        setHoldSeconds(0);
-                      }}
-                      aria-label="Reset hold stopwatch"
-                      className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-[#16191E] border border-[#262930] text-[#A5A5AA]"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Phase-Specific Live Guided HUD (Strict Locked Mode) */}
+              {engine.targetsLocked && (
+                <div className="space-y-4">
+                  {/* GET READY / SWITCH SIDE HUD */}
+                  {(engine.phase === 'get_ready' || engine.phase === 'switch_side') && (
+                    <div className="rounded-2xl bg-[#11170E] border border-[#9FE823]/40 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                      <div className="flex items-center gap-4">
+                        <div className="w-16 h-16 rounded-2xl bg-[#9FE823] text-[#090A0C] flex items-center justify-center font-display font-black text-3xl tabular-nums shrink-0 shadow-[0_0_24px_-4px_rgba(159,232,35,0.75)]">
+                          {Math.max(1, Math.ceil(engine.countdownSecondsLeft))}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-mono uppercase tracking-wider text-[#9FE823] font-bold">
+                              {engine.phase === 'switch_side'
+                                ? 'Switch Sides'
+                                : 'Get In Position'}
+                            </p>
+                            {engine.side !== 'none' && (
+                              <Badge tone="lime">
+                                {engine.side === 'left' ? 'Left Side' : 'Right Side'}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-lg font-display font-bold text-white mt-0.5">
+                            Set #{engine.setIndex + 1} of{' '}
+                            {activePlanItem?.setTargets.length ?? currentSets.length} · Target{' '}
+                            {activeSetTarget} {activeUnitLabel}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => togglePause()}
+                          className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                        >
+                          {engine.isPaused ? (
+                            <Play className="w-4 h-4" />
+                          ) : (
+                            <Pause className="w-4 h-4" />
+                          )}
+                          {engine.isPaused ? 'Resume' : 'Pause'}
+                        </button>
+                        {engine.phase === 'switch_side' && (
+                          <button
+                            type="button"
+                            onClick={triggerHitFailure}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5"
+                          >
+                            <AlertTriangle className="w-4 h-4" />
+                            Hit Failure (Log {liveFailLabel})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-              {isCurrentSkipped ? (
-                <div className="surface-inset rounded-xl p-4 flex items-center justify-between">
-                  <p className="text-sm text-[#9CA3AF]">This exercise is marked as skipped.</p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSkipped((prev) =>
-                        prev.filter((s) => s.exerciseId !== currentItem.exerciseId)
-                      )
-                    }
-                    className="pressable min-h-[40px] px-3 text-xs font-semibold text-[#A3E635]"
-                  >
-                    Undo Skip
-                  </button>
-                </div>
-              ) : (
-                /* Tactile Set Cards: Number Pop-in, Gliding RIR Pill, Origin-Aware Effort Menu, Pulse-to-Confirm Check */
-                <div className="space-y-3">
-                  {currentSets.map((set) => (
-                    <div
-                      key={set.setNumber}
-                      className={`rounded-2xl border p-3.5 transition-colors duration-200 ${
-                        set.completed
-                          ? 'bg-[#213600]/45 border-[#9FE823]/40'
-                          : 'bg-[#060709] border-[#262930]'
-                      }`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div className="flex items-center justify-between gap-2.5">
-                          <div className="flex items-center gap-2.5">
-                            <span className="w-9 h-9 shrink-0 rounded-xl bg-[#16191E] border border-[#262930] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
-                              #{set.setNumber}
+                  {/* ACTIVE REP HUD */}
+                  {engine.phase === 'active_rep' && (
+                    <div className="rounded-2xl bg-[#10160D] border border-[#9FE823]/45 p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono uppercase tracking-wider text-[#9FE823] font-bold">
+                              Set #{engine.setIndex + 1} · Live Tempo Pacer
                             </span>
+                            {engine.side !== 'none' && (
+                              <Badge tone="lime">
+                                {engine.side === 'left' ? 'Left Side' : 'Right Side'}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-baseline gap-3 mt-1">
+                            <p className="text-3xl sm:text-4xl font-display font-black tracking-tight text-white tabular-nums">
+                              REP {engine.currentRep}{' '}
+                              <span className="text-[#71717A] text-2xl">
+                                / {activeSetTarget}
+                              </span>
+                            </p>
+                            {controlledPhaseLabel && (
+                              <span className="text-xs font-semibold text-[#D4FF94] px-2.5 py-1 rounded-full bg-[#213600]/80 border border-[#9FE823]/30">
+                                {controlledPhaseLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                            {/* 44px +/- Value Stepper with Number Pop-In */}
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                aria-label={`Decrease set ${set.setNumber} ${unitLabel}`}
-                                onClick={() =>
-                                  updateSet(currentItem.exerciseId, set.setNumber, {
-                                    completedValue: Math.max(0, set.completedValue - 1),
-                                  })
-                                }
-                                className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] flex items-center justify-center text-white"
-                              >
-                                <Minus className="w-4 h-4" />
-                              </button>
-                              <div className="w-16 text-center rounded-xl bg-[#121418] border border-[#262930] py-1.5">
-                                <NumberPop
-                                  value={set.completedValue}
-                                  className="font-mono text-base font-bold text-white justify-center"
-                                />
-                                <span className="text-[9px] text-[#A5A5AA] uppercase block leading-none mt-0.5">
-                                  {unitLabel}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => togglePause()}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                          >
+                            {engine.isPaused ? (
+                              <Play className="w-4 h-4" />
+                            ) : (
+                              <Pause className="w-4 h-4" />
+                            )}
+                            {engine.isPaused ? 'Resume' : 'Pause'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={triggerHitFailure}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5"
+                          >
+                            <AlertTriangle className="w-4 h-4" />
+                            Hit Failure (Log {liveFailLabel})
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="w-full h-2.5 rounded-full bg-[#16191E] overflow-hidden border border-[#262930]">
+                        <div
+                          className="h-full bg-[#9FE823] rounded-full transition-[width] duration-75"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, engine.repProgress * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ACTIVE HOLD HUD */}
+                  {engine.phase === 'active_hold' && (
+                    <div className="rounded-2xl bg-[#10160D] border border-[#9FE823]/45 p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono uppercase tracking-wider text-[#9FE823] font-bold">
+                              Set #{engine.setIndex + 1} · Live Hold Timer
+                            </span>
+                            {engine.side !== 'none' && (
+                              <Badge tone="lime">
+                                {engine.side === 'left' ? 'Left Side' : 'Right Side'}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-3xl sm:text-4xl font-display font-black tracking-tight text-white tabular-nums mt-1">
+                            {activePlanItem?.trackingType === 'minutes' ? (
+                              <>
+                                {formatDuration(Math.floor(engine.holdElapsedSeconds))}{' '}
+                                <span className="text-[#71717A] text-2xl">
+                                  / {formatDuration(engine.holdTargetSeconds)}
                                 </span>
-                              </div>
-                              <button
-                                type="button"
-                                aria-label={`Increase set ${set.setNumber} ${unitLabel}`}
-                                onClick={() =>
-                                  updateSet(currentItem.exerciseId, set.setNumber, {
-                                    completedValue: Math.min(300, set.completedValue + 1),
-                                  })
-                                }
-                                className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] flex items-center justify-center text-white"
-                              >
-                                <Plus className="w-4 h-4" />
-                              </button>
+                              </>
+                            ) : (
+                              <>
+                                {Math.floor(engine.holdElapsedSeconds)}s{' '}
+                                <span className="text-[#71717A] text-2xl">
+                                  / {engine.holdTargetSeconds}s
+                                </span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => togglePause()}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                          >
+                            {engine.isPaused ? (
+                              <Play className="w-4 h-4" />
+                            ) : (
+                              <Pause className="w-4 h-4" />
+                            )}
+                            {engine.isPaused ? 'Resume' : 'Pause'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={triggerHitFailure}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-semibold text-amber-200 inline-flex items-center gap-1.5"
+                          >
+                            <AlertTriangle className="w-4 h-4" />
+                            Hit Failure (Log {liveFailLabel})
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="w-full h-2.5 rounded-full bg-[#16191E] overflow-hidden border border-[#262930]">
+                        <div
+                          className="h-full bg-[#9FE823] rounded-full transition-[width] duration-75"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(
+                                0,
+                                (engine.holdElapsedSeconds /
+                                  Math.max(1, engine.holdTargetSeconds)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* RESTING HUD (Mandatory Rest + +15s ONLY + Non-blocking RIR/Effort Picker) */}
+                  {engine.phase === 'resting' && (
+                    <div className="rounded-2xl bg-[#0D1014] border border-[#9FE823]/35 p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-4">
+                          <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+                            <svg
+                              width="96"
+                              height="96"
+                              viewBox="0 0 96 96"
+                              aria-hidden="true"
+                            >
+                              <circle
+                                cx="48"
+                                cy="48"
+                                r={restRingRadius}
+                                fill="none"
+                                stroke="#1E2229"
+                                strokeWidth="6"
+                              />
+                              <circle
+                                cx="48"
+                                cy="48"
+                                r={restRingRadius}
+                                fill="none"
+                                stroke="#9FE823"
+                                strokeWidth="6"
+                                strokeLinecap="round"
+                                strokeDasharray={restRingCircumference}
+                                strokeDashoffset={restDashOffset}
+                                transform="rotate(-90 48 48)"
+                              />
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center">
+                              <Timer className="w-3.5 h-3.5 text-[#9FE823] mb-0.5" />
+                              <span className="text-xl font-display font-extrabold tabular-nums text-white leading-none">
+                                {Math.max(1, Math.ceil(engine.restSecondsLeft))}s
+                              </span>
                             </div>
                           </div>
 
-                          {/* Mobile Pulse-to-Confirm Checkmark on Row 1 */}
-                          <PulseConfirmButton
-                            active={set.completed}
-                            ariaLabel={`Mark set ${set.setNumber} completed`}
-                            onClick={() =>
-                              toggleSetCompleted(
-                                currentItem.exerciseId,
-                                set.setNumber,
-                                currentItem.restSeconds
-                              )
-                            }
-                            className={`sm:hidden shrink-0 w-12 h-12 rounded-xl flex items-center justify-center border ${
-                              set.completed
-                                ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] shadow-[0_6px_18px_-6px_rgba(159,232,35,0.75)]'
-                                : 'bg-[#16191E] border-[#262930] text-[#A5A5AA] hover:text-white'
-                            }`}
-                          >
-                            <Check className="w-5 h-5 stroke-[2.5]" />
-                          </PulseConfirmButton>
+                          <div>
+                            <p className="text-[11px] font-mono uppercase tracking-wider text-[#9FE823] font-bold">
+                              Mandatory Rest Period
+                            </p>
+                            {upNextSummary && (
+                              <div className="mt-1">
+                                <p className="text-xs font-mono text-[#A5A5AA]">
+                                  Up Next · {upNextSummary.label}
+                                </p>
+                                <p className="text-base font-display font-bold text-white">
+                                  {upNextSummary.detail}
+                                </p>
+                              </div>
+                            )}
+                          </div>
                         </div>
 
-                        {/* Gliding RIR Pills + Origin-Aware Effort Menu + Desktop Pulse Check */}
-                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-                          <div className="flex items-center gap-1 rounded-xl bg-[#121418] border border-[#262930] px-2 py-1">
-                            <span className="text-[10px] font-mono font-semibold text-[#A5A5AA] mr-0.5">
-                              RIR
-                            </span>
-                            {[0, 1, 2, 3].map((r) => {
-                              const activeRir = set.rir === r;
-                              return (
-                                <button
-                                  key={r}
-                                  type="button"
-                                  onClick={() =>
-                                    updateSet(currentItem.exerciseId, set.setNumber, { rir: r })
-                                  }
-                                  className={`pressable relative w-7 h-8 rounded-lg text-xs font-mono font-semibold ${
-                                    activeRir
-                                      ? 'text-[#090A0C]'
-                                      : 'text-[#A5A5AA] hover:text-white'
-                                  }`}
-                                >
-                                  {activeRir && (
-                                    <motion.span
-                                      layoutId={`rir-pill-${currentItem.exerciseId}-${set.setNumber}`}
-                                      transition={springs.snappy}
-                                      className="absolute inset-0 rounded-lg bg-[#9FE823]"
-                                    />
-                                  )}
-                                  <span className="relative z-10">{r === 3 ? '3+' : r}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <OriginMenuSelect
-                            ariaLabel={`Set ${set.setNumber} effort`}
-                            value={set.difficulty}
-                            options={EFFORT_OPTIONS}
-                            onChange={(val) =>
-                              updateSet(currentItem.exerciseId, set.setNumber, {
-                                difficulty: val as DraftSet['difficulty'],
-                              })
-                            }
-                          />
-
-                          <PulseConfirmButton
-                            active={set.completed}
-                            ariaLabel={`Mark set ${set.setNumber} completed desktop`}
-                            onClick={() =>
-                              toggleSetCompleted(
-                                currentItem.exerciseId,
-                                set.setNumber,
-                                currentItem.restSeconds
-                              )
-                            }
-                            className={`hidden sm:flex shrink-0 w-12 h-12 rounded-xl items-center justify-center border ${
-                              set.completed
-                                ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C] shadow-[0_6px_18px_-6px_rgba(159,232,35,0.75)]'
-                                : 'bg-[#16191E] border-[#262930] text-[#A5A5AA] hover:text-white'
-                            }`}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => extendRest(15)}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-mono font-bold text-white"
                           >
-                            <Check className="w-5 h-5 stroke-[2.5]" />
-                          </PulseConfirmButton>
+                            +15s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePause()}
+                            className="pressable min-h-[44px] px-4 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                          >
+                            {engine.isPaused ? (
+                              <Play className="w-4 h-4" />
+                            ) : (
+                              <Pause className="w-4 h-4" />
+                            )}
+                            {engine.isPaused ? 'Resume' : 'Pause'}
+                          </button>
                         </div>
                       </div>
-                    </div>
-                  ))}
 
-                  <button
-                    type="button"
-                    onClick={() => addSet(currentItem)}
-                    className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#9FE823] hover:text-[#D4FF94] px-3 py-2 rounded-full hover:bg-[#213600]/60"
-                  >
-                    <Plus className="w-4 h-4" /> Add Another Set
-                  </button>
+                      {/* Non-blocking Rest-Phase RIR & Effort Rating Card */}
+                      {lastCompletedSet && (
+                        <div className="rounded-xl bg-[#12161C] border border-[#262930] p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-semibold text-white">
+                              How did Set #{lastCompletedSet.ref.setNumber} feel?
+                            </p>
+                            <p className="text-[11px] text-[#A5A5AA]">
+                              {lastCompletedSet.exerciseName} · Logged{' '}
+                              {lastCompletedSet.set.completedValue} (optional — rest keeps running)
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-1 rounded-xl bg-[#090B0E] border border-[#262930] px-2 py-1">
+                              <span className="text-[10px] font-mono font-semibold text-[#A5A5AA] mr-0.5">
+                                RIR
+                              </span>
+                              {[0, 1, 2, 3].map((r) => {
+                                const activeRir = lastCompletedSet.set.rir === r;
+                                return (
+                                  <button
+                                    key={r}
+                                    type="button"
+                                    onClick={() =>
+                                      updateSet(
+                                        lastCompletedSet.ref.exerciseId,
+                                        lastCompletedSet.ref.setNumber,
+                                        { rir: r }
+                                      )
+                                    }
+                                    className={`pressable relative w-8 h-8 rounded-lg text-xs font-mono font-semibold ${
+                                      activeRir
+                                        ? 'text-[#090A0C]'
+                                        : 'text-[#A5A5AA] hover:text-white'
+                                    }`}
+                                  >
+                                    {activeRir && (
+                                      <motion.span
+                                        layoutId="rest-rir-pill"
+                                        transition={springs.snappy}
+                                        className="absolute inset-0 rounded-lg bg-[#9FE823]"
+                                      />
+                                    )}
+                                    <span className="relative z-10">
+                                      {r === 3 ? '3+' : r}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <OriginMenuSelect
+                              ariaLabel={`Set ${lastCompletedSet.ref.setNumber} effort`}
+                              value={lastCompletedSet.set.difficulty}
+                              options={EFFORT_OPTIONS}
+                              onChange={(val) =>
+                                updateSet(
+                                  lastCompletedSet.ref.exerciseId,
+                                  lastCompletedSet.ref.setNumber,
+                                  { difficulty: val as DraftSet['difficulty'] }
+                                )
+                              }
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Read-Only Set Progress Strip */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-[#A5A5AA]">
+                      Set Progress (Strict Mode)
+                    </p>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {currentSets.map((set, idx) => {
+                        const isLiveSet =
+                          currentIndex === engine.exerciseIndex &&
+                          idx === engine.setIndex &&
+                          engine.phase !== 'resting' &&
+                          engine.phase !== 'workout_complete';
+                        return (
+                          <div
+                            key={set.setNumber}
+                            className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between text-xs font-mono ${
+                              set.completed
+                                ? 'bg-[#213600]/45 border-[#9FE823]/40 text-[#D4FF94]'
+                                : isLiveSet
+                                  ? 'bg-[#151D10] border-[#9FE823] text-white'
+                                  : 'bg-[#090B0E] border-[#262930] text-[#71717A]'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-semibold">
+                              {set.completed ? (
+                                <Check className="w-3.5 h-3.5 text-[#9FE823]" />
+                              ) : isLiveSet ? (
+                                <Play className="w-3 h-3 text-[#9FE823] fill-current" />
+                              ) : (
+                                <Lock className="w-3 h-3" />
+                              )}
+                              #{set.setNumber}:{' '}
+                              {set.completed
+                                ? `${set.completedValue} ${unitLabel}`
+                                : isLiveSet
+                                  ? 'live'
+                                  : `${set.plannedTarget} ${unitLabel}`}
+                            </span>
+                            {set.completed && set.rir !== null && (
+                              <span className="text-[10px] text-[#A5A5AA]">
+                                RIR {set.rir === 3 ? '3+' : set.rir}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
 
-              {/* Exercise Navigation with Button-to-Progress Finish */}
-              <div className="flex items-center justify-between pt-3 border-t border-[#262930]">
+              {/* Pre-Start Setup Controls (Unlocked, Clamped Bounds) */}
+              {!engine.targetsLocked && (
+                <>
+                  {isCurrentSkipped ? (
+                    <div className="surface-inset rounded-xl p-4 flex items-center justify-between">
+                      <p className="text-sm text-[#9CA3AF]">
+                        This exercise is marked as skipped.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkipped((prev) =>
+                            prev.filter((s) => s.exerciseId !== currentItem.exerciseId)
+                          )
+                        }
+                        className="pressable min-h-[40px] px-3 text-xs font-semibold text-[#A3E635]"
+                      >
+                        Undo Skip
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {(() => {
+                        const { minTarget, maxTarget } = getClampedBounds(currentItem);
+                        return currentSets.map((set) => {
+                          const targetVal = Math.max(
+                            minTarget,
+                            Math.min(maxTarget, set.plannedTarget || set.completedValue)
+                          );
+                          return (
+                            <div
+                              key={set.setNumber}
+                              className="rounded-2xl border p-3.5 bg-[#060709] border-[#262930]"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="w-9 h-9 shrink-0 rounded-xl bg-[#16191E] border border-[#262930] font-mono text-xs font-bold text-[#D1D5DB] flex items-center justify-center">
+                                    #{set.setNumber}
+                                  </span>
+
+                                  {/* Clamped +/- Target Stepper */}
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={targetVal <= minTarget}
+                                      aria-label={`Decrease set ${set.setNumber} target ${unitLabel}`}
+                                      onClick={() =>
+                                        adjustPreStartTarget(
+                                          currentItem,
+                                          set.setNumber,
+                                          -1
+                                        )
+                                      }
+                                      className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-white"
+                                    >
+                                      <Minus className="w-4 h-4" />
+                                    </button>
+                                    <div className="w-16 text-center rounded-xl bg-[#121418] border border-[#262930] py-1.5">
+                                      <NumberPop
+                                        value={targetVal}
+                                        className="font-mono text-base font-bold text-white justify-center"
+                                      />
+                                      <span className="text-[9px] text-[#A5A5AA] uppercase block leading-none mt-0.5">
+                                        {unitLabel}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={targetVal >= maxTarget}
+                                      aria-label={`Increase set ${set.setNumber} target ${unitLabel}`}
+                                      onClick={() =>
+                                        adjustPreStartTarget(
+                                          currentItem,
+                                          set.setNumber,
+                                          1
+                                        )
+                                      }
+                                      className="pressable w-11 h-11 rounded-xl bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-white"
+                                    >
+                                      <Plus className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <span className="text-[11px] font-mono text-[#71717A]">
+                                  Range: {minTarget}–{maxTarget} {unitLabel}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={currentSets.length >= currentItem.setsMax}
+                          onClick={() => addSet(currentItem)}
+                          className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#9FE823] hover:text-[#D4FF94] px-3 py-2 rounded-full hover:bg-[#213600]/60 disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          <Plus className="w-4 h-4" /> Add Set
+                        </button>
+                        <button
+                          type="button"
+                          disabled={currentSets.length <= currentItem.setsMin}
+                          onClick={() => removeSet(currentItem)}
+                          className="pressable min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#A5A5AA] hover:text-white px-3 py-2 rounded-full hover:bg-[#16191E] disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          <Minus className="w-4 h-4" /> Remove Set
+                        </button>
+                        <span className="text-[11px] font-mono text-[#71717A] ml-auto">
+                          Sets: {currentSets.length} (allowed {currentItem.setsMin}–
+                          {currentItem.setsMax})
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Exercise Navigation Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#262930]">
                 <button
                   type="button"
-                  disabled={currentIndex === 0}
+                  disabled={engine.targetsLocked || currentIndex === 0}
                   onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] border border-[#262930] disabled:opacity-40 px-5 py-2.5 text-sm font-medium text-white"
+                  className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] border border-[#262930] disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2.5 text-sm font-medium text-white"
                 >
                   <ArrowLeft className="w-4 h-4" /> Previous
                 </button>
 
-                {currentIndex < exercises.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentIndex((i) => i + 1)}
-                    className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-1.5 rounded-full px-6 py-2.5 text-sm"
-                  >
-                    Next Exercise <ArrowRight className="w-4 h-4" />
-                  </button>
+                {!engine.targetsLocked ? (
+                  currentIndex < exercises.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentIndex((i) => i + 1)}
+                      className="pressable min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] px-6 py-2.5 text-sm font-semibold text-white"
+                    >
+                      Next Exercise <ArrowRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={start}
+                      className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-bold"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      Start Guided Workout (Strict Mode)
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
-                    disabled={saving}
-                    onClick={handleCompleteWorkout}
-                    className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm"
+                    disabled
+                    className="min-h-[48px] inline-flex items-center gap-1.5 rounded-full bg-[#16191E] border border-[#262930] opacity-40 cursor-not-allowed px-5 py-2.5 text-sm font-medium text-white"
                   >
-                    <BlurIconSwap stateKey={saving ? 'saving' : 'ready'}>
-                      <CheckCircle2 className="w-4 h-4" />
-                    </BlurIconSwap>
-                    {saving ? 'Saving Session...' : 'Finish & Save Workout · +50 XP'}
+                    Next Exercise <ArrowRight className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -1434,44 +2046,6 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Session Notes & Difficulty Footer */}
-      <Card className="grid sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-medium text-[#9CA3AF] mb-1.5">
-            Overall Session Difficulty (1 = Very Light, 5 = Maximal)
-          </label>
-          <div className="flex gap-2">
-            {([1, 2, 3, 4, 5] as const).map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                onClick={() => setPerceivedDifficulty(lvl)}
-                className={`pressable flex-1 min-h-[44px] rounded-xl text-sm font-semibold border ${
-                  perceivedDifficulty === lvl
-                    ? 'bg-[#9FE823] border-[#9FE823] text-[#090A0C]'
-                    : 'bg-[#060709] border-[#262930] text-[#A5A5AA]'
-                }`}
-              >
-                {lvl}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <label htmlFor="session-notes" className="block text-xs font-medium text-[#9CA3AF] mb-1.5">
-            Workout Notes (technique cues, energy, form checks)
-          </label>
-          <input
-            id="session-notes"
-            type="text"
-            value={sessionNotes}
-            onChange={(e) => setSessionNotes(e.target.value)}
-            placeholder="e.g. Push-ups felt crisp with 2 reps in reserve..."
-            className="w-full min-h-[44px] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2 text-sm text-[#F3F4F6]"
-          />
-        </div>
-      </Card>
 
       {/* Modals */}
       <ExerciseDetailModal
@@ -1587,32 +2161,46 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
         open={showStopConfirm}
         onClose={() => setShowStopConfirm(false)}
         title="End Workout Early?"
-        subtitle="Save your completed sets now, or hold to discard this draft safely."
+        subtitle={
+          completedSetsCount >= 1
+            ? 'Save your completed sets as a partial workout, or hold to discard this draft.'
+            : 'Complete at least 1 set to save a workout.'
+        }
       >
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowStopConfirm(false)}
-            className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
-          >
-            Continue
-          </button>
-          <HoldToConfirmButton
-            label="Hold to Discard"
-            holdingLabel="Discarding..."
-            onConfirm={handleDiscard}
-            tone="rose"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setShowStopConfirm(false);
-              handleCompleteWorkout();
-            }}
-            className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm"
-          >
-            Save &amp; Finish
-          </button>
+        <div className="space-y-3 pt-2">
+          {completedSetsCount === 0 && (
+            <p className="text-xs text-[#A5A5AA] rounded-xl bg-[#101216] border border-[#262B35] px-3.5 py-2.5">
+              Complete at least 1 set to save a workout.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowStopConfirm(false)}
+              className="pressable min-h-[44px] px-4 py-2 rounded-xl bg-[#1F242D] text-sm text-[#D1D5DB]"
+            >
+              Continue
+            </button>
+            <HoldToConfirmButton
+              label="Hold to Discard"
+              holdingLabel="Discarding..."
+              onConfirm={handleDiscard}
+              tone="rose"
+            />
+            {completedSetsCount >= 1 && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setShowStopConfirm(false);
+                  void handleCompleteWorkout();
+                }}
+                className="pressable min-h-[44px] px-5 py-2 rounded-xl bg-[#A3E635] text-[#0E1013] font-semibold text-sm disabled:opacity-50"
+              >
+                Save Partial Workout
+              </button>
+            )}
+          </div>
         </div>
       </Modal>
     </div>
