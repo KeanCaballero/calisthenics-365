@@ -145,6 +145,8 @@ export interface TempoVoiceProfile {
   /** Spoken full intro cue when tapping "Speak Tempo" */
   spokenIntro: string;
   cycleSec: number;
+  /** Optional relative duration weights per phase (must match `phases.length`) */
+  phaseWeights?: number[];
 }
 
 export const EXERCISE_TEMPO_PROFILES: Record<IllustrationKey, TempoVoiceProfile> = {
@@ -293,6 +295,218 @@ export const EXERCISE_TEMPO_PROFILES: Record<IllustrationKey, TempoVoiceProfile>
     cycleSec: 4.4,
   },
 };
+
+export const EXERCISE_TEMPO_BY_ID: Partial<Record<string, TempoVoiceProfile>> = {
+  'standard-pushups': {
+    label: '2s DOWN · 1s PAUSE · 1s PRESS',
+    phases: ['Lowering chest', 'Hold above floor', 'Press to lockout'],
+    spokenPhases: ['Lowering chest', 'Hold', 'Press up'],
+    spokenIntro:
+      'Two seconds down, one second pause, one second press. Lowering chest, hold above floor, press to lockout.',
+    cycleSec: 4.0,
+    phaseWeights: [0.5, 0.25, 0.25],
+  },
+  'incline-pushups': {
+    label: '2s DOWN · 1s PAUSE · 1s PRESS',
+    phases: ['Lower to edge', 'Hold steady', 'Press to lockout'],
+    spokenPhases: ['Lower down', 'Hold', 'Press up'],
+    spokenIntro:
+      'Controlled descent to the edge, brief pause, press cleanly to lockout.',
+    cycleSec: 3.8,
+    phaseWeights: [0.5, 0.24, 0.26],
+  },
+  'slow-tempo-pushups': {
+    label: '3s DOWN · 1s PAUSE · 1s PRESS',
+    phases: ['3s slow lower', '1s hover pause', 'Explosive 1s press'],
+    spokenPhases: ['Three seconds down', 'Hold hover', 'Press up'],
+    spokenIntro:
+      'Three seconds slow descent, one second hover pause above the floor, one second press to lockout.',
+    cycleSec: 5.0,
+    phaseWeights: [0.6, 0.2, 0.2],
+  },
+  'diamond-pushups': {
+    label: '2s DOWN · 1s HOLD · 1.5s PRESS',
+    phases: ['Tuck elbows & lower', 'Hover over hands', 'Lock out triceps'],
+    spokenPhases: ['Tuck and lower', 'Hold', 'Press triceps'],
+    spokenIntro:
+      'Elbows tucked close, lower over hands, brief hold, press to full lockout.',
+    cycleSec: 4.6,
+    phaseWeights: [0.46, 0.22, 0.32],
+  },
+  'archer-pushups': {
+    label: '2s SHIFT · 1s HOVER · 1.5s PRESS',
+    phases: ['Shift & lower', 'Hold working side', 'Press to center'],
+    spokenPhases: ['Shift and lower', 'Hold', 'Press center'],
+    spokenIntro:
+      'Shift over the working arm, keep the assisting arm straight, hover, and press back to center.',
+    cycleSec: 4.8,
+    phaseWeights: [0.46, 0.22, 0.32],
+  },
+  'bodyweight-squats': {
+    label: '2s DESCEND · 1s DEPTH · 1s DRIVE',
+    phases: ['Hips back & down', 'Parallel depth', 'Drive through heels'],
+    spokenPhases: ['Hips back', 'Hold depth', 'Drive up'],
+    spokenIntro:
+      'Two seconds down, one second pause at parallel, drive up through your heels.',
+    cycleSec: 4.0,
+    phaseWeights: [0.5, 0.25, 0.25],
+  },
+  'slow-tempo-squats': {
+    label: '3s DESCEND · 2s DEPTH · 1s DRIVE',
+    phases: ['3s slow descent', 'Active bottom pause', 'Power 1s drive'],
+    spokenPhases: ['Three seconds down', 'Hold bottom', 'Drive up'],
+    spokenIntro:
+      'Three seconds slow descent, active pause at the bottom without bouncing, stand up powerfully.',
+    cycleSec: 5.2,
+    phaseWeights: [0.58, 0.2, 0.22],
+  },
+  'split-squats': {
+    label: '2s DROP · 1s PAUSE · 1.5s DRIVE',
+    phases: ['Lower back knee', 'Hover & balance', 'Drive front heel'],
+    spokenPhases: ['Drop straight', 'Hold', 'Drive heel'],
+    spokenIntro:
+      'Drop straight down under control, hover the rear knee, drive through the front heel.',
+    cycleSec: 4.4,
+    phaseWeights: [0.45, 0.23, 0.32],
+  },
+  'bulgarian-split-squats': {
+    label: '2s LOWER · 1s PARALLEL · 1.5s DRIVE',
+    phases: ['Hips down & back', 'Parallel pause', 'Drive front leg'],
+    spokenPhases: ['Lower deep', 'Hold parallel', 'Drive up'],
+    spokenIntro:
+      'Lower hips down and slightly back, pause at parallel, drive smoothly through your front leg.',
+    cycleSec: 4.6,
+    phaseWeights: [0.46, 0.22, 0.32],
+  },
+  'pistol-squat-progression': {
+    label: '3s LOWER · 1s CONTROL · 1s STAND',
+    phases: ['Slow single-leg lower', 'Heel planted pause', 'Smooth stand up'],
+    spokenPhases: ['Lower slow', 'Stay planted', 'Stand tall'],
+    spokenIntro:
+      'Three seconds controlled descent with heel planted, brief bottom control, drive smoothly to standing.',
+    cycleSec: 5.0,
+    phaseWeights: [0.56, 0.2, 0.24],
+  },
+  'pull-ups': {
+    label: '1s PULL · 1s CHIN OVER · 2s LOWER',
+    phases: ['Depress blades & pull', 'Chin over bar', 'Controlled lower'],
+    spokenPhases: ['Pull strong', 'Chin over', 'Lower slow'],
+    spokenIntro:
+      'Depress shoulder blades and pull, pause chin over bar, lower smoothly to dead hang.',
+    cycleSec: 4.4,
+    phaseWeights: [0.28, 0.24, 0.48],
+  },
+  'chin-ups': {
+    label: '1s PULL · 1s SQUEEZE · 2s LOWER',
+    phases: ['Pull chest to bar', 'Top bicep squeeze', 'Controlled lower'],
+    spokenPhases: ['Pull up', 'Squeeze top', 'Lower slow'],
+    spokenIntro:
+      'Pull chest toward the bar, brief top squeeze with chin clear, lower under full control.',
+    cycleSec: 4.4,
+    phaseWeights: [0.28, 0.24, 0.48],
+  },
+  'inverted-rows': {
+    label: '1s ROW · 1s SQUEEZE · 2s LOWER',
+    phases: ['Pull chest to handles', 'Squeeze blades', 'Controlled lower'],
+    spokenPhases: ['Row strong', 'Squeeze back', 'Lower slow'],
+    spokenIntro:
+      'Row chest straight to the handles, squeeze shoulder blades, lower to full extension.',
+    cycleSec: 4.2,
+    phaseWeights: [0.28, 0.24, 0.48],
+  },
+  'pike-pushups': {
+    label: '2s LOWER · 1s CONTROL · 1s PRESS',
+    phases: ['Lower crown forward', 'Bottom control', 'Press vertically'],
+    spokenPhases: ['Lower forward', 'Control', 'Press tall'],
+    spokenIntro:
+      'Lower crown forward over two seconds, pause with control, press vertically.',
+    cycleSec: 4.4,
+    phaseWeights: [0.46, 0.22, 0.32],
+  },
+  'elevated-pike-pushups': {
+    label: '2s LOWER · 1s HOLD · 1.5s PRESS',
+    phases: ['Lower head forward', 'Shoulder control', 'Press stacked'],
+    spokenPhases: ['Lower slow', 'Hold strong', 'Press tall'],
+    spokenIntro:
+      'Lower head forward between hands, hold bottom tension, press tall over your shoulders.',
+    cycleSec: 4.6,
+    phaseWeights: [0.46, 0.22, 0.32],
+  },
+  'dead-bugs': {
+    label: '2s EXTEND · 1s BRACE · 2s SWITCH',
+    phases: ['Extend R leg + L arm', 'Return & brace', 'Extend L leg + R arm'],
+    spokenPhases: ['Extend right', 'Brace core', 'Extend left'],
+    spokenIntro:
+      'Press lower back flat, extend opposite arm and leg slowly, brace at center, and switch.',
+    cycleSec: 5.0,
+    phaseWeights: [0.4, 0.2, 0.4],
+  },
+};
+
+export function getExerciseTempoProfile(
+  exerciseId: string,
+  illustrationKey: IllustrationKey
+): TempoVoiceProfile {
+  return (
+    EXERCISE_TEMPO_BY_ID[exerciseId] ??
+    EXERCISE_TEMPO_PROFILES[illustrationKey] ??
+    EXERCISE_TEMPO_PROFILES.pushup
+  );
+}
+
+export function getTempoPhaseIndex(
+  progress: number,
+  profile: TempoVoiceProfile
+): number {
+  const phaseCount = profile.phases.length;
+  if (phaseCount <= 1) return 0;
+
+  if (!Number.isFinite(progress) || progress <= 0) return 0;
+  if (progress >= 1) return phaseCount - 1;
+
+  const weights = profile.phaseWeights;
+  if (weights && weights.length === phaseCount) {
+    const totalWeight = weights.reduce(
+      (sum, w) => sum + (Number.isFinite(w) && w > 0 ? w : 0),
+      0
+    );
+    if (totalWeight > 0) {
+      let cumulative = 0;
+      for (let i = 0; i < phaseCount - 1; i++) {
+        const w = Number.isFinite(weights[i]) && weights[i] > 0 ? weights[i] : 0;
+        cumulative += w / totalWeight;
+        if (progress < cumulative) return i;
+      }
+      return phaseCount - 1;
+    }
+  }
+
+  return Math.min(phaseCount - 1, Math.floor(progress * phaseCount));
+}
+
+export function getGuidedRepVoiceCue(
+  phaseIdx: number,
+  repNumber: number,
+  targetReps: number,
+  profile: TempoVoiceProfile
+): { text: string; priority: 'rep' | 'phase' } | null {
+  const phaseCount = profile.phases.length;
+  if (phaseCount === 0 || phaseIdx < 0 || phaseIdx >= phaseCount || repNumber < 1) {
+    return null;
+  }
+
+  const lastPhaseIdx = phaseCount - 1;
+  if (phaseIdx < lastPhaseIdx) {
+    const cue = (profile.spokenPhases[phaseIdx] ?? profile.phases[phaseIdx] ?? '').trim();
+    return cue ? { text: cue, priority: 'phase' } : null;
+  }
+
+  if (targetReps > 0 && repNumber === targetReps) {
+    return { text: `Last rep! ${repNumber}`, priority: 'rep' };
+  }
+
+  return { text: `Rep ${repNumber}`, priority: 'rep' };
+}
 
 export function isSpeechSupported(): boolean {
   return (
