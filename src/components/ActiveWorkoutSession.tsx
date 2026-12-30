@@ -384,7 +384,13 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     }
   }, [phase, engine.phase]);
 
-  // Auto-save crash-safe workout draft while active or in review
+  const latestEngineRef = React.useRef(engine);
+  latestEngineRef.current = engine;
+
+  const restSecBucket = Math.ceil(engine.restSecondsLeft);
+  const holdSecBucket = Math.floor(engine.holdElapsedSeconds);
+
+  // Auto-save crash-safe workout draft on discrete transitions & 1s buckets (never 60Hz)
   useEffect(() => {
     if (phase === 'summary') return;
     const draft: SavedWorkoutDraft = {
@@ -400,7 +406,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
       perceivedDifficulty,
       sessionNotes,
       savedAt: new Date().toISOString(),
-      guidedState: engine,
+      guidedState: latestEngineRef.current,
       sessionIntensity,
     };
     try {
@@ -421,8 +427,17 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
     substitutions,
     perceivedDifficulty,
     sessionNotes,
-    engine,
     sessionIntensity,
+    engine.phase,
+    engine.isPaused,
+    engine.targetsLocked,
+    engine.exerciseIndex,
+    engine.setIndex,
+    engine.side,
+    engine.currentRep,
+    restSecBucket,
+    holdSecBucket,
+    engine.lastCompletedSetRef,
   ]);
 
   // Elapsed session timer ticks ONLY when active, locked, and unpaused
@@ -746,6 +761,13 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
   const handleSubstitute = (replacement: Exercise) => {
     if (!currentItem) return;
+    if (
+      engine.targetsLocked &&
+      engine.phase === 'resting' &&
+      currentIndex !== engine.exerciseIndex
+    ) {
+      return;
+    }
     const oldId = currentItem.exerciseId;
     const updatedItem: TemplateExercise = {
       ...currentItem,
@@ -821,6 +843,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
   };
 
   const handleCompleteWorkout = async () => {
+    if (completedSetsCount === 0) return;
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -992,18 +1015,34 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </div>
         </div>
 
+        {completedSetsCount === 0 && (
+          <p className="text-xs text-amber-200 rounded-xl bg-amber-500/12 border border-amber-400/30 px-3.5 py-2.5">
+            Complete at least 1 set to save a workout.
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#262930]">
-          <HoldToConfirmButton
-            label="Hold to Discard"
-            holdingLabel="Discarding..."
-            onConfirm={handleDiscard}
-            tone="rose"
-          />
+          {completedSetsCount === 0 ? (
+            <button
+              type="button"
+              onClick={handleDiscard}
+              className="pressable min-h-[48px] px-5 py-3 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-sm font-semibold text-rose-200"
+            >
+              Discard &amp; Return
+            </button>
+          ) : (
+            <HoldToConfirmButton
+              label="Hold to Discard"
+              holdingLabel="Discarding..."
+              onConfirm={handleDiscard}
+              tone="rose"
+            />
+          )}
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || completedSetsCount === 0}
             onClick={handleCompleteWorkout}
-            className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm"
+            className="pressable btn-electric-lime min-h-[48px] inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <BlurIconSwap stateKey={saving ? 'saving' : 'ready'}>
               <CheckCircle2 className="w-4 h-4" />
@@ -1096,6 +1135,11 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
 
   const unitLabel = getUnitLabel(currentItem?.trackingType);
   const canModifyExercise = !engine.targetsLocked || engine.isPaused;
+  const isRestPreviewMismatch =
+    engine.targetsLocked &&
+    engine.phase === 'resting' &&
+    currentIndex !== engine.exerciseIndex;
+  const canSwapExercise = canModifyExercise && !isRestPreviewMismatch;
 
   const restRingRadius = 38;
   const restRingCircumference = 2 * Math.PI * restRingRadius;
@@ -1421,11 +1465,13 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={!canModifyExercise}
+                        disabled={!canSwapExercise}
                         title={
-                          !canModifyExercise
-                            ? 'Pause workout to swap exercise'
-                            : 'Swap exercise'
+                          isRestPreviewMismatch
+                            ? 'Swap available after rest or before starting'
+                            : !canModifyExercise
+                              ? 'Pause workout to swap exercise'
+                              : 'Swap exercise'
                         }
                         onClick={() => setShowSubModal(true)}
                         className="pressable min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white disabled:opacity-40 disabled:cursor-not-allowed"
