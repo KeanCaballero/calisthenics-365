@@ -5,6 +5,7 @@ import { PROGRAM_PHASES } from '../../data/program';
 import { motionTokens, springs } from '../../lib/motionTokens';
 import { PhaseEmblem } from '../PhaseEmblem';
 import { CinematicVideoStage } from './CinematicVideoStage';
+import { BorderBeam } from './MagicPrimitives';
 
 const MONOLITH_SHAPES = [
   'polygon(7% 3%, 93% 0%, 100% 14%, 96% 95%, 85% 100%, 4% 96%, 0% 18%)',
@@ -52,7 +53,7 @@ export const FourPhasesSection: React.FC = () => {
         </div>
 
         {/* Borderless Feathered Google Flow Emerging Stone Monuments Stage */}
-        <div className="relative -mx-4 sm:mx-0 aspect-[16/9] sm:aspect-[16/7.6] w-[calc(100%+2rem)] sm:w-full reveal-block">
+        <div className="relative -mx-4 sm:mx-0 aspect-[16/9] sm:aspect-[16/6.2] sm:max-h-[400px] w-[calc(100%+2rem)] sm:w-full reveal-block">
           <CinematicVideoStage
             src="/videos/phases-monuments.mp4"
             poster="/videos/posters/phases-monuments.jpg"
@@ -155,8 +156,9 @@ export const FourPhasesSection: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: -motionTokens.distance.xs }}
             transition={{ duration: motionTokens.duration.normal, ease: motionTokens.easing.smooth }}
-            className="ko-glass rounded-3xl p-6 sm:p-8 space-y-6"
+            className="relative ko-glass rounded-3xl p-6 sm:p-8 space-y-6 overflow-hidden"
           >
+            <BorderBeam durationSec={8} />
             <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/[0.08]">
               <div className="flex items-center gap-3.5">
                 <PhaseEmblem order={activePhase.order} active sizeClass="w-8 h-8" />

@@ -328,3 +328,65 @@ img {
 .landing-kinetic video {
   outline: none;
 }
+
+/* Magic UI Border Beam (rotating electric-lime conic edge highlight) */
+@property --ko-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes ko-beam-spin {
+  to {
+    --ko-beam-angle: 360deg;
+  }
+}
+
+.ko-border-beam {
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--ko-beam-angle),
+    transparent 0deg,
+    transparent 285deg,
+    rgba(159, 232, 35, 0.35) 315deg,
+    #9FE823 345deg,
+    #D4FF94 356deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: ko-beam-spin var(--beam-duration, 7s) linear infinite;
+}
+
+/* Magic UI Infinite Kinetic Marquee */
+@keyframes ko-marquee-scroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.ko-marquee-track {
+  animation: ko-marquee-scroll 34s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ko-border-beam,
+  .ko-marquee-track {
+    animation: none !important;
+  }
+  .ko-marquee-track {
+    flex-wrap: wrap;
+    width: auto;
+    justify-content: center;
+  }
+}

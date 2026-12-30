@@ -60,7 +60,7 @@ export const Badge: React.FC<{
 
 export const StatTile: React.FC<{
   label: string;
-  value: string | number;
+  value: React.ReactNode;
   sublabel?: string;
   accent?: boolean;
 }> = ({ label, value, sublabel, accent = false }) => (

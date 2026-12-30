@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { animate, createScope, stagger } from 'animejs';
 import { BookOpen, Clock, Dumbbell, Play, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { EXERCISE_MAP } from '../data/exercises';
 import { getAdaptedTemplates } from '../data/program';
@@ -23,6 +24,8 @@ import {
 import { AiCoachBridgePanel } from '../components/AiCoachBridgePanel';
 import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ExerciseLibraryTab } from '../components/ExerciseLibraryTab';
+import { Tilt3DCard } from '../components/landing/Kinetic3DPrimitives';
+import { BorderBeam } from '../components/landing/MagicPrimitives';
 import { Badge, Card, PageSkeleton, SectionHeader } from '../components/UiPrimitives';
 
 export const WorkoutsPage: React.FC = () => {
@@ -48,6 +51,7 @@ export const WorkoutsPage: React.FC = () => {
   const [savedDraft, setSavedDraft] = useState<SavedWorkoutDraft | null>(() =>
     loadWorkoutDraft()
   );
+  const templatesGridRef = useRef<HTMLDivElement>(null);
 
   const builtInTemplates = useMemo(
     () =>
@@ -59,6 +63,26 @@ export const WorkoutsPage: React.FC = () => {
         : [],
     [profile]
   );
+
+  useEffect(() => {
+    const el = templatesGridRef.current;
+    if (!el || tab !== 'templates' || activeTemplate) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const scope = createScope({ root: el }).add(() => {
+      const cards = el.querySelectorAll('.workout-card-stagger');
+      if (cards.length === 0) return;
+      animate(cards, {
+        y: [18, 0],
+        opacity: [0, 1],
+        duration: 460,
+        delay: stagger(55),
+        ease: 'outExpo',
+      });
+    });
+
+    return () => scope.revert();
+  }, [tab, activeTemplate, builtInTemplates.length, customWorkouts.length]);
 
   const allTemplates = useMemo(
     () => [...builtInTemplates, ...customWorkouts],
@@ -168,7 +192,8 @@ export const WorkoutsPage: React.FC = () => {
 
       {/* Crash-Safe Draft Recovery Banner */}
       {savedDraft && draftTemplate && (
-        <div className="rounded-2xl bg-[#121710] border border-[#9FE823]/40 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative overflow-hidden rounded-2xl bg-[#121710] border border-[#9FE823]/40 p-4 flex flex-wrap items-center justify-between gap-3">
+          <BorderBeam durationSec={6} />
           <div>
             <p className="text-xs font-mono font-semibold uppercase tracking-wider text-[#9FE823]">
               Unfinished Session Found
@@ -204,10 +229,12 @@ export const WorkoutsPage: React.FC = () => {
       )}
 
       {tab === 'templates' ? (
-        <div className="space-y-6">
+        <div ref={templatesGridRef} className="space-y-6">
           <div className="grid md:grid-cols-2 gap-5">
-            {builtInTemplates.map((tpl) => (
-              <Card key={tpl.id} className="hover-lift flex flex-col justify-between gap-4">
+            {builtInTemplates.map((tpl, tplIdx) => (
+              <Tilt3DCard key={tpl.id} maxTilt={5} className="workout-card-stagger rounded-2xl h-full">
+                <Card className="relative overflow-hidden hover-lift h-full flex flex-col justify-between gap-4">
+                  {tplIdx === 0 && <BorderBeam durationSec={8} />}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <Badge tone={tpl.type === 'strength' ? 'lime' : 'sky'}>{tpl.type}</Badge>
@@ -262,6 +289,7 @@ export const WorkoutsPage: React.FC = () => {
                   Start {tpl.name.split('—')[0].trim()} · +50 XP
                 </button>
               </Card>
+              </Tilt3DCard>
             ))}
           </div>
 

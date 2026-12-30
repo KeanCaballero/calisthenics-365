@@ -61,6 +61,9 @@ import {
 import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ChartTooltip } from '../components/ChartTooltip';
 import { ExerciseDetailModal } from '../components/ExerciseDetailModal';
+import { Tilt3DCard } from '../components/landing/Kinetic3DPrimitives';
+import { BorderBeam, NumberTicker } from '../components/landing/MagicPrimitives';
+import { OglKineticAura } from '../components/landing/OglKineticAura';
 import {
   Badge,
   Card,
@@ -242,7 +245,7 @@ export const DashboardPage: React.FC = () => {
     },
     {
       label: 'Completed Workouts',
-      value: consistency.totalWorkouts,
+      value: <NumberTicker value={consistency.totalWorkouts} />,
       sublabel: 'All recorded sessions',
       accent: false,
     },
@@ -311,7 +314,7 @@ export const DashboardPage: React.FC = () => {
                   Level {athleteXp.level} · {athleteXp.rankTitle}
                 </span>
                 <span className="rounded-full bg-[#090A0C] border border-[#262930] px-2 py-0.5 font-mono text-[10px] font-bold text-[#D4FF94] tabular-nums">
-                  {athleteXp.totalXp} XP
+                  <NumberTicker value={athleteXp.totalXp} suffix=" XP" />
                 </span>
               </div>
               <p className="text-xs text-[#A5A5AA] mt-0.5">
@@ -343,13 +346,11 @@ export const DashboardPage: React.FC = () => {
       {/* B. Athletic Bento Hero: Today's Mission + Dual Animated Rings */}
       <div className="grid lg:grid-cols-12 gap-5">
         <Card className="lg:col-span-7 flex flex-col justify-between border-[#262930] relative overflow-hidden">
-          {/* Subtle top lime hairline accent */}
-          <div
-            className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#9FE823]/80 via-[#9FE823]/25 to-transparent"
-            aria-hidden="true"
-          />
+          {/* Subtle GPU OGL plasma aura + Magic UI rotating BorderBeam */}
+          <OglKineticAura className="z-0 opacity-35" />
+          <BorderBeam durationSec={7.5} />
 
-          <div>
+          <div className="relative z-10">
             <div className="flex items-center justify-between gap-2 mb-3">
               <span className="text-xs font-mono font-semibold uppercase tracking-widest text-[#9FE823]">
                 Today&apos;s Mission · {formatShortDate(todayStr)}
@@ -411,7 +412,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#262930]">
+          <div className="relative z-10 flex flex-wrap items-center gap-3 mt-6 pt-4 border-t border-[#262930]">
             {todayTemplate.type !== 'rest' ? (
               <>
                 <button
@@ -557,12 +558,14 @@ export const DashboardPage: React.FC = () => {
               visible: { opacity: 1, y: 0, transition: springs.gentle },
             }}
           >
-            <StatTile
-              label={tile.label}
-              value={tile.value}
-              sublabel={tile.sublabel}
-              accent={tile.accent}
-            />
+            <Tilt3DCard maxTilt={5} className="rounded-2xl h-full">
+              <StatTile
+                label={tile.label}
+                value={tile.value}
+                sublabel={tile.sublabel}
+                accent={tile.accent}
+              />
+            </Tilt3DCard>
           </motion.div>
         ))}
       </motion.div>
