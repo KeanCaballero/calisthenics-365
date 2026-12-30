@@ -25,6 +25,14 @@ interface Props {
   voiceAllowed?: boolean;
   /** Optional callback to unmute parent Focus Mode when user explicitly taps Voice here */
   onEnableVoice?: () => void;
+  /** Controlled 0..1 animation progress driven by the Guided Workout Engine */
+  controlledProgress?: number;
+  /** Overrides the displayed phase pill label in controlled mode */
+  controlledPhaseLabel?: string;
+  /** Overrides the displayed bottom tempo label in controlled mode */
+  controlledTempoLabel?: string;
+  /** Optional Electric Lime HUD badge (e.g. 'REP 4 / 6' or 'LEFT SIDE · 12s') */
+  guidedBadge?: string;
 }
 
 /**
@@ -43,6 +51,10 @@ export const ExerciseIllustration: React.FC<Props> = ({
   interactive = false,
   voiceAllowed = true,
   onEnableVoice,
+  controlledProgress,
+  controlledPhaseLabel,
+  controlledTempoLabel,
+  guidedBadge,
 }) => {
   const uid = useId().replace(/:/g, '');
   const reduced = useReducedMotion();
@@ -57,29 +69,40 @@ export const ExerciseIllustration: React.FC<Props> = ({
   const [inView, setInView] = useState(true);
   const [progress, setProgress] = useState(0);
 
+  const isControlled = controlledProgress !== undefined;
+  const effectiveProgress = isControlled
+    ? Math.max(0, Math.min(1, Number.isFinite(controlledProgress) ? controlledProgress : 0))
+    : progress;
+
   const meta = EXERCISE_TEMPO_PROFILES[kind] ?? EXERCISE_TEMPO_PROFILES.pushup;
   const rig = ATHLETE_RIGS[kind] ?? ATHLETE_RIGS.pushup;
   const activeDuration = slowMo ? meta.cycleSec * 1.65 : meta.cycleSec;
-  const isAnimating = playing && !tabHidden && inView && !reduced;
+  const isAnimating = !isControlled && playing && !tabHidden && inView && !reduced;
   const phaseIdx = Math.min(
     meta.phases.length - 1,
-    Math.floor(progress * meta.phases.length)
+    Math.floor(effectiveProgress * meta.phases.length)
   );
-  const shouldSpeakPacer = interactive && voicePacerOn && voiceAllowed && isAnimating;
+  const phaseLabel =
+    isControlled && controlledPhaseLabel ? controlledPhaseLabel : meta.phases[phaseIdx];
+  const tempoLabel =
+    isControlled && controlledTempoLabel ? controlledTempoLabel : meta.label;
+  const isLiveDot = isControlled ? !reduced : isAnimating;
+  const shouldSpeakPacer =
+    !isControlled && interactive && voicePacerOn && voiceAllowed && isAnimating;
 
   // Pause infinite animations (and voice only on interactive stage) when tab is hidden
   useEffect(() => {
     const onVisibility = () => {
       const hidden = document.visibilityState === 'hidden';
       setTabHidden(hidden);
-      if (hidden && interactive) stopVoiceCoach();
+      if (hidden && interactive && !isControlled) stopVoiceCoach();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      if (interactive) stopVoiceCoach();
+      if (interactive && !isControlled) stopVoiceCoach();
     };
-  }, [interactive]);
+  }, [interactive, isControlled]);
 
   // Pause offscreen cards (crucial when 25-31 cards render in Exercise Library)
   useEffect(() => {
@@ -103,7 +126,7 @@ export const ExerciseIllustration: React.FC<Props> = ({
 
   // Smooth rAF kinematic clock (full 60fps in interactive Focus Mode, lightweight 30fps in library thumbnails)
   useEffect(() => {
-    if (!isAnimating) return;
+    if (!isAnimating || isControlled) return;
     let rafId = 0;
     let lastTime = performance.now();
     let accMs = 0;
@@ -123,7 +146,7 @@ export const ExerciseIllustration: React.FC<Props> = ({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isAnimating, activeDuration, interactive]);
+  }, [isAnimating, isControlled, activeDuration, interactive]);
 
   // Speak each tempo phase cleanly on phase change without cancelling intro or overlapping speech
   useEffect(() => {
@@ -173,7 +196,7 @@ export const ExerciseIllustration: React.FC<Props> = ({
 
   const pose = reduced
     ? rig.frames[rig.heroFrameIndex] ?? rig.frames[0]
-    : sampleAthletePose(rig.frames, progress);
+    : sampleAthletePose(rig.frames, effectiveProgress);
 
   const effort = pose.effort;
   const focus: MuscleFocus = rig.muscleFocus;
@@ -250,71 +273,79 @@ export const ExerciseIllustration: React.FC<Props> = ({
         aria-hidden="true"
       />
 
-      {/* Interactive Studio Top Bar (Clean Single-Line Phase Pill + Compact Unified Controls) */}
+      {/* Interactive Studio Top Bar (Clean Single-Line Phase Pill + Compact Unified Controls or Guided HUD) */}
       {interactive && (
         <div className="relative z-10 px-3 pt-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 min-w-0 max-w-[60%] text-[10px] font-mono font-semibold uppercase tracking-[0.11em] text-[#D4FF94] bg-[#213600]/80 border border-[#9FE823]/35 px-2.5 py-1 rounded-full">
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  isAnimating
+                  isLiveDot
                     ? 'bg-[#9FE823] shadow-[0_0_8px_#9FE823] animate-pulse'
                     : 'bg-[#71717A]'
                 }`}
               />
-              <span className="truncate whitespace-nowrap">{meta.phases[phaseIdx]}</span>
+              <span className="truncate whitespace-nowrap">{phaseLabel}</span>
             </span>
 
-            {/* Unified Obsidian Segmented Controls */}
-            <div className="inline-flex items-center shrink-0 rounded-full bg-[#0C0E12]/95 border border-[#262930] p-0.5 gap-0.5">
-              <button
-                type="button"
-                onClick={handleToggleVoicePacer}
-                aria-label={voicePacerOn ? 'Stop voice tempo pacer' : 'Start voice tempo pacer'}
-                title="Spoken tempo pacer"
-                className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition-colors ${
-                  voicePacerOn
-                    ? 'bg-[#9FE823] text-[#090A0C]'
-                    : 'text-[#A5A5AA] hover:text-white'
-                }`}
-              >
-                {voicePacerOn ? (
-                  <Volume2 className="w-3 h-3" />
-                ) : (
-                  <VolumeX className="w-3 h-3" />
-                )}
-                <span className="hidden xs:inline sm:inline">Voice</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSlowMo((s) => !s)}
-                title="Toggle 0.5x slow-motion form speed"
-                className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold transition-colors ${
-                  slowMo
-                    ? 'bg-[#213600] text-[#9FE823]'
-                    : 'text-[#A5A5AA] hover:text-white'
-                }`}
-              >
-                {slowMo ? '0.5×' : '1×'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPlaying((p) => {
-                    if (p) stopVoiceCoach();
-                    return !p;
-                  });
-                }}
-                aria-label={playing ? 'Pause form animation' : 'Play form animation'}
-                className="pressable w-6 h-6 rounded-full flex items-center justify-center text-[#D1D5DB] hover:bg-[#1E2229] hover:text-white"
-              >
-                {playing ? (
-                  <Pause className="w-3 h-3" />
-                ) : (
-                  <Play className="w-3 h-3 fill-current translate-x-[0.5px]" />
-                )}
-              </button>
-            </div>
+            {isControlled ? (
+              guidedBadge ? (
+                <span className="inline-flex items-center shrink-0 text-[10px] font-mono font-bold uppercase tracking-[0.11em] text-[#090A0C] bg-[#9FE823] px-2.5 py-1 rounded-full shadow-[0_0_12px_rgba(159,232,35,0.28)] whitespace-nowrap">
+                  {guidedBadge}
+                </span>
+              ) : null
+            ) : (
+              /* Unified Obsidian Segmented Controls */
+              <div className="inline-flex items-center shrink-0 rounded-full bg-[#0C0E12]/95 border border-[#262930] p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={handleToggleVoicePacer}
+                  aria-label={voicePacerOn ? 'Stop voice tempo pacer' : 'Start voice tempo pacer'}
+                  title="Spoken tempo pacer"
+                  className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition-colors ${
+                    voicePacerOn
+                      ? 'bg-[#9FE823] text-[#090A0C]'
+                      : 'text-[#A5A5AA] hover:text-white'
+                  }`}
+                >
+                  {voicePacerOn ? (
+                    <Volume2 className="w-3 h-3" />
+                  ) : (
+                    <VolumeX className="w-3 h-3" />
+                  )}
+                  <span className="hidden xs:inline sm:inline">Voice</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlowMo((s) => !s)}
+                  title="Toggle 0.5x slow-motion form speed"
+                  className={`pressable h-6 px-2 rounded-full text-[10px] font-mono font-semibold transition-colors ${
+                    slowMo
+                      ? 'bg-[#213600] text-[#9FE823]'
+                      : 'text-[#A5A5AA] hover:text-white'
+                  }`}
+                >
+                  {slowMo ? '0.5×' : '1×'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaying((p) => {
+                      if (p) stopVoiceCoach();
+                      return !p;
+                    });
+                  }}
+                  aria-label={playing ? 'Pause form animation' : 'Play form animation'}
+                  className="pressable w-6 h-6 rounded-full flex items-center justify-center text-[#D1D5DB] hover:bg-[#1E2229] hover:text-white"
+                >
+                  {playing ? (
+                    <Pause className="w-3 h-3" />
+                  ) : (
+                    <Play className="w-3 h-3 fill-current translate-x-[0.5px]" />
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 3-Segment Hairline Live Tempo Phase Bar */}
@@ -323,11 +354,11 @@ export const ExerciseIllustration: React.FC<Props> = ({
               const segStart = i / meta.phases.length;
               const segSpan = 1 / meta.phases.length;
               const fillPct =
-                progress >= segStart + segSpan
+                effectiveProgress >= segStart + segSpan
                   ? 100
-                  : progress <= segStart
+                  : effectiveProgress <= segStart
                     ? 0
-                    : Math.round(((progress - segStart) / segSpan) * 100);
+                    : Math.round(((effectiveProgress - segStart) / segSpan) * 100);
               return (
                 <div
                   key={i}
@@ -673,20 +704,32 @@ export const ExerciseIllustration: React.FC<Props> = ({
             {rig.muscleBadge}
           </span>
         )}
+        {!interactive && guidedBadge && (
+          <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center text-[10px] font-mono font-bold uppercase tracking-[0.11em] text-[#090A0C] bg-[#9FE823] px-2.5 py-0.5 rounded-full shadow-[0_0_12px_rgba(159,232,35,0.28)] whitespace-nowrap">
+            {guidedBadge}
+          </span>
+        )}
       </div>
 
       {/* Interactive Bottom Tempo Strip & Optional Form Video Link */}
       {interactive && (
         <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2 border-t border-[#262930]/80 bg-[#0B0D11]/90">
-          <button
-            type="button"
-            onClick={() => speakCoach(meta.spokenIntro, { interrupt: true, force: true })}
-            className="pressable min-w-0 text-[10px] font-mono text-[#A5A5AA] hover:text-[#D4FF94] truncate text-left inline-flex items-center gap-1.5"
-            title="Tap to hear tempo coaching cue"
-          >
-            <Volume2 className="w-3 h-3 shrink-0 text-[#9FE823]" />
-            <span className="truncate">{meta.label}</span>
-          </button>
+          {isControlled ? (
+            <span className="min-w-0 text-[10px] font-mono text-[#A5A5AA] truncate text-left inline-flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9FE823] shrink-0" />
+              <span className="truncate">{tempoLabel}</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => speakCoach(meta.spokenIntro, { interrupt: true, force: true })}
+              className="pressable min-w-0 text-[10px] font-mono text-[#A5A5AA] hover:text-[#D4FF94] truncate text-left inline-flex items-center gap-1.5"
+              title="Tap to hear tempo coaching cue"
+            >
+              <Volume2 className="w-3 h-3 shrink-0 text-[#9FE823]" />
+              <span className="truncate">{meta.label}</span>
+            </button>
+          )}
           {videoUrl && (
             <a
               href={videoUrl}
