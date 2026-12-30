@@ -1222,7 +1222,12 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowStopConfirm(true)}
+            onClick={() => {
+              if (engine.targetsLocked && !engine.isPaused) {
+                togglePause(true);
+              }
+              setShowStopConfirm(true);
+            }}
             aria-label="Stop workout"
             className="pressable min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25"
           >
@@ -1419,7 +1424,7 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                   <ExerciseIllustration
                     kind={currentExercise.illustrationKey}
                     exerciseName={currentExercise.name}
-                    interactive={!engine.targetsLocked}
+                    interactive
                     voiceAllowed={voiceEnabled}
                     onEnableVoice={() => {
                       setVoiceEnabled(true);
@@ -1431,6 +1436,9 @@ export const ActiveWorkoutSession: React.FC<Props> = ({
                     controlledPhaseLabel={controlledPhaseLabel}
                     controlledTempoLabel={
                       engine.targetsLocked ? tempoProfile.label : undefined
+                    }
+                    controlledPhaseWeights={
+                      engine.targetsLocked ? tempoProfile.phaseWeights : undefined
                     }
                     guidedBadge={guidedBadge}
                     className="w-full h-60"

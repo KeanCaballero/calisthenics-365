@@ -31,6 +31,8 @@ interface Props {
   controlledPhaseLabel?: string;
   /** Overrides the displayed bottom tempo label in controlled mode */
   controlledTempoLabel?: string;
+  /** Optional relative phase weights matching the guided tempo profile */
+  controlledPhaseWeights?: number[];
   /** Optional Electric Lime HUD badge (e.g. 'REP 4 / 6' or 'LEFT SIDE · 12s') */
   guidedBadge?: string;
 }
@@ -54,6 +56,7 @@ export const ExerciseIllustration: React.FC<Props> = ({
   controlledProgress,
   controlledPhaseLabel,
   controlledTempoLabel,
+  controlledPhaseWeights,
   guidedBadge,
 }) => {
   const uid = useId().replace(/:/g, '');
@@ -350,27 +353,39 @@ export const ExerciseIllustration: React.FC<Props> = ({
 
           {/* 3-Segment Hairline Live Tempo Phase Bar */}
           <div className="grid grid-cols-3 gap-1" aria-hidden="true">
-            {meta.phases.map((_, i) => {
-              const segStart = i / meta.phases.length;
-              const segSpan = 1 / meta.phases.length;
-              const fillPct =
-                effectiveProgress >= segStart + segSpan
-                  ? 100
-                  : effectiveProgress <= segStart
-                    ? 0
-                    : Math.round(((effectiveProgress - segStart) / segSpan) * 100);
-              return (
-                <div
-                  key={i}
-                  className="h-[2px] rounded-full bg-[#1E2229] overflow-hidden"
-                >
+            {(() => {
+              const rawWeights =
+                isControlled &&
+                controlledPhaseWeights &&
+                controlledPhaseWeights.length === meta.phases.length &&
+                controlledPhaseWeights.every((w) => Number.isFinite(w) && w > 0)
+                  ? controlledPhaseWeights
+                  : meta.phases.map(() => 1);
+              const totalW = rawWeights.reduce((acc, w) => acc + w, 0) || 1;
+              let cursor = 0;
+              return meta.phases.map((_, i) => {
+                const segStart = cursor;
+                const segSpan = rawWeights[i] / totalW;
+                cursor += segSpan;
+                const fillPct =
+                  effectiveProgress >= segStart + segSpan
+                    ? 100
+                    : effectiveProgress <= segStart
+                      ? 0
+                      : Math.round(((effectiveProgress - segStart) / segSpan) * 100);
+                return (
                   <div
-                    className="h-full rounded-full bg-[#9FE823]"
-                    style={{ width: `${reduced ? (i === 0 ? 100 : 0) : fillPct}%` }}
-                  />
-                </div>
-              );
-            })}
+                    key={i}
+                    className="h-[2px] rounded-full bg-[#1E2229] overflow-hidden"
+                  >
+                    <div
+                      className="h-full rounded-full bg-[#9FE823]"
+                      style={{ width: `${reduced ? (i === 0 ? 100 : 0) : fillPct}%` }}
+                    />
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
