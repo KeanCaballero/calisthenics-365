@@ -13,9 +13,11 @@ import {
   isCloudSyncConfigured,
   pullCloudSnapshotToLocal,
   pushLocalSnapshotToCloud,
+  sendPasswordResetEmail,
   signInWithEmail,
   signOutCloud,
   signUpWithEmail,
+  updateCloudPassword,
 } from '../services/cloudSync';
 
 const GUEST_MODE_KEY = 'cali365_guest_mode';
@@ -27,6 +29,7 @@ interface AuthContextValue {
   syncingAccount: boolean;
   guestMode: boolean;
   demoDataActive: boolean;
+  passwordRecoveryMode: boolean;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
   resetDemoData: () => Promise<void>;
@@ -37,6 +40,9 @@ interface AuthContextValue {
     password: string,
     displayName?: string
   ) => Promise<{ error: string | null; needsConfirmation: boolean }>;
+  requestPasswordReset: (email: string) => Promise<{ ok: boolean; error: string | null }>;
+  completePasswordReset: (newPassword: string) => Promise<{ ok: boolean; error: string | null }>;
+  clearPasswordRecovery: () => void;
   signOut: () => Promise<void>;
   syncNow: () => Promise<{ ok: boolean; error?: string }>;
 }
@@ -56,6 +62,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
   const [demoDataActive, setDemoDataActive] = useState<boolean>(() => isDemoDataActive());
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash.includes('type=recovery') ||
+      window.location.search.includes('mode=recovery')
+    );
+  });
 
   const hydrateForUser = useCallback(async (authedUser: User, fallbackName?: string) => {
     setSyncingAccount(true);
@@ -137,8 +150,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (active) setAuthLoading(false);
       });
 
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
       setUser(session?.user ?? null);
     });
 
@@ -196,7 +212,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signUp = useCallback(
     async (email: string, password: string, displayName?: string) => {
-      const res = await signUpWithEmail(email, password);
+      const res = await signUpWithEmail(email, password, displayName);
       if (res.error) {
         return { error: res.error, needsConfirmation: false };
       }
@@ -212,6 +228,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [hydrateForUser]
   );
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    return sendPasswordResetEmail(email);
+  }, []);
+
+  const completePasswordReset = useCallback(async (newPassword: string) => {
+    const res = await updateCloudPassword(newPassword);
+    if (res.ok) {
+      setPasswordRecoveryMode(false);
+    }
+    return res;
+  }, []);
+
+  const clearPasswordRecovery = useCallback(() => {
+    setPasswordRecoveryMode(false);
+  }, []);
 
   const signOut = useCallback(async () => {
     if (user) {
@@ -235,12 +267,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         syncingAccount,
         guestMode,
         demoDataActive,
+        passwordRecoveryMode,
         enterGuestMode,
         exitGuestMode,
         resetDemoData,
         loadDemoData,
         signIn,
         signUp,
+        requestPasswordReset,
+        completePasswordReset,
+        clearPasswordRecovery,
         signOut,
         syncNow,
       }}

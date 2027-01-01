@@ -41,12 +41,44 @@ export async function signInWithEmail(
 
 export async function signUpWithEmail(
   email: string,
-  password: string
+  password: string,
+  displayName?: string
 ): Promise<{ user: User | null; error: string | null }> {
   const sb = getSupabaseClient();
   if (!sb) return { user: null, error: 'Cloud sync is not configured.' };
-  const { data, error } = await sb.auth.signUp({ email, password });
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/auth` : undefined;
+  const { data, error } = await sb.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: redirectTo,
+      data: displayName ? { name: displayName } : undefined,
+    },
+  });
   return { user: data.user ?? null, error: error?.message ?? null };
+}
+
+export async function sendPasswordResetEmail(
+  email: string
+): Promise<{ ok: boolean; error: string | null }> {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Cloud sync is not configured.' };
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/auth?mode=recovery` : undefined;
+  const { error } = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo,
+  });
+  return { ok: !error, error: error?.message ?? null };
+}
+
+export async function updateCloudPassword(
+  newPassword: string
+): Promise<{ ok: boolean; error: string | null }> {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Cloud sync is not configured.' };
+  const { error } = await sb.auth.updateUser({ password: newPassword });
+  return { ok: !error, error: error?.message ?? null };
 }
 
 export async function signOutCloud(): Promise<void> {

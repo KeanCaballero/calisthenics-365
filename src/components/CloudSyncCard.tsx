@@ -17,7 +17,7 @@ import { Badge, Card } from './UiPrimitives';
 
 export const CloudSyncCard: React.FC = () => {
   const configured = isCloudSyncConfigured();
-  const { user, signIn, signUp, signOut } = useAuth();
+  const { user, signIn, signUp, signOut, requestPasswordReset } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -92,6 +92,23 @@ export const CloudSyncCard: React.FC = () => {
     setStatusMsg('Signed out. All local records remain intact on this device.');
   };
 
+  const handleForgotPassword = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (!email.trim() || !email.includes('@')) {
+      setErrorMsg('Enter your email address above first to receive a password reset link.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await requestPasswordReset(email.trim());
+      if (!res.ok) setErrorMsg(res.error ?? 'Could not send reset email.');
+      else setStatusMsg(`Password reset link sent to ${email.trim()}. Check your inbox.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Card className="space-y-4 border-[#262930]">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -139,43 +156,55 @@ export const CloudSyncCard: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid sm:grid-cols-3 gap-2.5 items-end">
-          <div>
-            <label className="block text-xs text-[#A5A5AA] mb-1">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
-            />
+        <div className="space-y-2.5">
+          <div className="grid sm:grid-cols-3 gap-2.5 items-end">
+            <div>
+              <label className="block text-xs text-[#A5A5AA] mb-1">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[#A5A5AA] mb-1">Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 6 characters"
+                className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleAuth('signin')}
+                className="pressable btn-electric-lime flex-1 min-h-[44px] rounded-full text-xs py-2.5"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleAuth('signup')}
+                className="pressable flex-1 min-h-[44px] rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-semibold text-xs py-2.5"
+              >
+                Create Account
+              </button>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs text-[#A5A5AA] mb-1">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min 6 characters"
-              className="w-full min-h-[44px] rounded-xl bg-[#060709] border border-[#262930] px-3 py-2 text-sm text-white"
-            />
-          </div>
-          <div className="flex gap-2">
+          <div className="flex justify-end">
             <button
               type="button"
               disabled={busy}
-              onClick={() => handleAuth('signin')}
-              className="pressable btn-electric-lime flex-1 min-h-[44px] rounded-full text-xs py-2.5"
+              onClick={handleForgotPassword}
+              className="text-xs font-medium text-[#9FE823] hover:underline disabled:opacity-50"
             >
-              Sign In
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleAuth('signup')}
-              className="pressable flex-1 min-h-[44px] rounded-full bg-[#16191E] hover:bg-[#1E2229] border border-[#262930] text-white font-semibold text-xs py-2.5"
-            >
-              Create Account
+              Forgot password? Send reset link
             </button>
           </div>
         </div>

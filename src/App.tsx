@@ -44,7 +44,7 @@ const SettingsPage = lazy(() =>
 
 const AppShell: React.FC = () => {
   const { ready, error } = useAppInit();
-  const { user, authLoading, syncingAccount, guestMode } = useAuth();
+  const { user, authLoading, syncingAccount, guestMode, passwordRecoveryMode } = useAuth();
   const profile = useProfile();
 
   useEffect(() => {
@@ -84,7 +84,11 @@ const AppShell: React.FC = () => {
         <Route
           path="/auth"
           element={
-            user && !needsOnboarding ? <Navigate to="/" replace /> : <AuthPage />
+            user && !needsOnboarding && !passwordRecoveryMode ? (
+              <Navigate to="/" replace />
+            ) : (
+              <AuthPage />
+            )
           }
         />
         <Route path="/onboarding" element={<OnboardingPage />} />
@@ -93,7 +97,9 @@ const AppShell: React.FC = () => {
         <Route
           path="/"
           element={
-            !isEntered ? (
+            passwordRecoveryMode ? (
+              <Navigate to="/auth?mode=recovery" replace />
+            ) : !isEntered ? (
               <LandingPage />
             ) : needsOnboarding ? (
               <Navigate to="/onboarding" replace />
