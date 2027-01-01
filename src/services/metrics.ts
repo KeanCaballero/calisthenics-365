@@ -1,5 +1,9 @@
 import { getAdaptedTemplates, getChallengeTrack } from '../data/program';
 import type {
+  CalisthenicsPlanSchemaV1,
+  EquipmentItem,
+  IntensityLevel,
+  PlanSetupRecord,
   RecoveryLog,
   ScheduleOverride,
   SetLog,
@@ -7,7 +11,7 @@ import type {
   WorkoutSession,
   WorkoutTemplate,
 } from '../types';
-import { diffDays, getLocalDateString, getWeekDates, parseLocalDate } from '../utils/dates';
+import { addDays, diffDays, getLocalDateString, getWeekDates, parseLocalDate } from '../utils/dates';
 
 export interface BmiResult {
   value: number;
@@ -65,24 +69,54 @@ export function formatHeight(heightCm: number, unitSystem: 'metric' | 'imperial'
 export function getProgramDayAndWeek(
   programStartDate: string,
   todayStr: string = getLocalDateString(),
-  challengeMonths: 3 | 6 | 12 = 12
+  challengeMonths: 3 | 6 | 12 = 12,
+  activePlan?: PlanSetupRecord | null
 ): { day: number; week: number; totalDays: number; totalWeeks: number; percentElapsed: number } {
-  const track = getChallengeTrack(challengeMonths);
-  const elapsed = Math.max(0, diffDays(programStartDate, todayStr));
-  const day = Math.min(track.days, elapsed + 1);
-  const week = Math.min(track.weeks, Math.floor(elapsed / 7) + 1);
+  const startDate = activePlan?.plan.challenge.startDate || programStartDate;
+  const totalDays =
+    activePlan?.plan.challenge.durationDays && activePlan.plan.challenge.durationDays > 0
+      ? activePlan.plan.challenge.durationDays
+      : getChallengeTrack(challengeMonths).days;
+  const totalWeeks = Math.max(1, Math.ceil(totalDays / 7));
+
+  const elapsed = Math.max(0, diffDays(startDate, todayStr));
+  const day = Math.min(totalDays, elapsed + 1);
+  const week = Math.min(totalWeeks, Math.floor(elapsed / 7) + 1);
   return {
     day,
     week,
-    totalDays: track.days,
-    totalWeeks: track.weeks,
-    percentElapsed: Math.min(100, Math.round((day / track.days) * 100)),
+    totalDays,
+    totalWeeks,
+    percentElapsed: Math.min(100, Math.round((day / totalDays) * 100)),
   };
+}
+
+function resolvePlanTemplateByKey(
+  templateKey: string,
+  byId: Record<string, WorkoutTemplate>,
+  allTemplates: WorkoutTemplate[],
+  planId?: string
+): WorkoutTemplate | undefined {
+  if (byId[templateKey]) return byId[templateKey];
+  // Check plan-scoped custom workouts matching the key slug
+  const keyLower = templateKey.toLowerCase();
+  const planMatch = allTemplates.find(
+    (t) =>
+      (!planId || t.planId === planId) &&
+      (t.id.includes(`-${keyLower}-`) ||
+        t.name.toLowerCase().startsWith(keyLower.replace(/-/g, ' ')))
+  );
+  if (planMatch) return planMatch;
+  if (keyLower.includes('cardio') || keyLower.includes('walk')) return byId['cardio-walk'];
+  if (keyLower.includes('recovery') || keyLower.includes('mobility')) return byId['active-recovery'];
+  if (keyLower.includes('rest')) return byId['rest'];
+  return undefined;
 }
 
 /**
  * Determines the scheduled workout template for a given date.
  * - Honors explicit ScheduleOverrides first.
+ * - Honors active Prompt-to-Plan special dates & weekly rotation when within the challenge window.
  * - Adapts automatically to both available equipment AND intensity level.
  * - Alternates A/B/A on odd weeks and B/A/B on even weeks.
  * - Never stacks missed workouts onto the following day.
@@ -91,7 +125,8 @@ export function getScheduledTemplateForDate(
   dateStr: string,
   profile: UserProfile,
   overrides: ScheduleOverride[] = [],
-  customWorkouts: WorkoutTemplate[] = []
+  customWorkouts: WorkoutTemplate[] = [],
+  activePlan?: PlanSetupRecord | null
 ): WorkoutTemplate {
   const templates = [
     ...getAdaptedTemplates(
@@ -105,6 +140,55 @@ export function getScheduledTemplateForDate(
   const override = overrides.find((o) => o.date === dateStr);
   if (override && byId[override.templateId]) {
     return byId[override.templateId];
+  }
+
+  if (activePlan && activePlan.status === 'active') {
+    const plan = activePlan.plan;
+    const special = plan.schedule.specialDates?.find((s) => s.date === dateStr);
+    if (special) {
+      const resolved = resolvePlanTemplateByKey(
+        special.templateKey,
+        byId,
+        templates,
+        activePlan.id
+      );
+      if (resolved) return resolved;
+    }
+
+    const inWindow =
+      (!plan.challenge.startDate || dateStr >= plan.challenge.startDate) &&
+      (!plan.challenge.endDate || dateStr <= plan.challenge.endDate);
+
+    if (inWindow) {
+      const d = parseLocalDate(dateStr);
+      const dow = d.getDay();
+      const strengthDays =
+        plan.schedule.strengthDays.length > 0
+          ? [...plan.schedule.strengthDays].sort((a, b) => a - b)
+          : [1, 3, 5];
+
+      const strengthIdx = strengthDays.indexOf(dow);
+      if (strengthIdx !== -1) {
+        const rotationKeys =
+          plan.schedule.rotationOrder.length > 0
+            ? plan.schedule.rotationOrder
+            : ['workout-a', 'workout-b'];
+        const anchorDate =
+          plan.schedule.normalSequenceStartDate ||
+          plan.challenge.startDate ||
+          profile.programStartDate;
+        const elapsedDays = Math.max(0, diffDays(anchorDate, dateStr));
+        const weekIndex = Math.floor(elapsedDays / 7);
+        const sessionIndex = weekIndex * strengthDays.length + strengthIdx;
+        const targetKey = rotationKeys[sessionIndex % rotationKeys.length];
+        const resolved = resolvePlanTemplateByKey(targetKey, byId, templates, activePlan.id);
+        if (resolved) return resolved;
+      }
+
+      if (plan.schedule.cardioDays.includes(dow)) return byId['cardio-walk'];
+      if (plan.schedule.recoveryDays.includes(dow)) return byId['active-recovery'];
+      if (plan.schedule.restDays.includes(dow)) return byId['rest'];
+    }
   }
 
   const d = parseLocalDate(dateStr);
@@ -139,6 +223,99 @@ export function getScheduledTemplateForDate(
   return byId['active-recovery'];
 }
 
+export interface PlanScheduleSummary {
+  totalDays: number;
+  plannedStrengthDays: number;
+  plannedCardioDays: number;
+  plannedRecoveryDays: number;
+  plannedRestDays: number;
+  nextActivity: { date: string; templateName: string; label?: string } | null;
+}
+
+export function getPlanScheduleSummary(
+  plan: CalisthenicsPlanSchemaV1,
+  customWorkouts: WorkoutTemplate[] = [],
+  availableEquipment: EquipmentItem[] = [],
+  intensity: IntensityLevel = 'moderate',
+  todayStr: string = getLocalDateString()
+): PlanScheduleSummary {
+  if (!plan.challenge.startDate || !plan.challenge.endDate) {
+    return {
+      totalDays: plan.challenge.durationDays || 0,
+      plannedStrengthDays: 0,
+      plannedCardioDays: 0,
+      plannedRecoveryDays: 0,
+      plannedRestDays: 0,
+      nextActivity: null,
+    };
+  }
+
+  const totalDays = Math.max(0, diffDays(plan.challenge.startDate, plan.challenge.endDate) + 1);
+  const templates = [...getAdaptedTemplates(availableEquipment, intensity), ...customWorkouts];
+  const byId = Object.fromEntries(templates.map((t) => [t.id, t]));
+  const strengthDays =
+    plan.schedule.strengthDays.length > 0
+      ? [...plan.schedule.strengthDays].sort((a, b) => a - b)
+      : [1, 3, 5];
+  const rotationKeys =
+    plan.schedule.rotationOrder.length > 0 ? plan.schedule.rotationOrder : ['workout-a', 'workout-b'];
+  const anchorDate = plan.schedule.normalSequenceStartDate || plan.challenge.startDate;
+
+  let plannedStrengthDays = 0;
+  let plannedCardioDays = 0;
+  let plannedRecoveryDays = 0;
+  let plannedRestDays = 0;
+  let nextActivity: { date: string; templateName: string; label?: string } | null = null;
+
+  for (let i = 0; i < totalDays; i++) {
+    const dateStr = addDays(plan.challenge.startDate, i);
+    const special = plan.schedule.specialDates?.find((s) => s.date === dateStr);
+    let tpl: WorkoutTemplate | undefined;
+
+    if (special) {
+      tpl = resolvePlanTemplateByKey(special.templateKey, byId, templates);
+    } else {
+      const dow = parseLocalDate(dateStr).getDay();
+      const sIdx = strengthDays.indexOf(dow);
+      if (sIdx !== -1) {
+        const elapsed = Math.max(0, diffDays(anchorDate, dateStr));
+        const weekIndex = Math.floor(elapsed / 7);
+        const targetKey = rotationKeys[(weekIndex * strengthDays.length + sIdx) % rotationKeys.length];
+        tpl = resolvePlanTemplateByKey(targetKey, byId, templates);
+      } else if (plan.schedule.cardioDays.includes(dow)) {
+        tpl = byId['cardio-walk'];
+      } else if (plan.schedule.recoveryDays.includes(dow)) {
+        tpl = byId['active-recovery'];
+      } else if (plan.schedule.restDays.includes(dow)) {
+        tpl = byId['rest'];
+      }
+    }
+
+    const type = tpl?.type ?? 'rest';
+    if (type === 'strength') plannedStrengthDays++;
+    else if (type === 'cardio') plannedCardioDays++;
+    else if (type === 'recovery') plannedRecoveryDays++;
+    else plannedRestDays++;
+
+    if (!nextActivity && dateStr >= todayStr && type !== 'rest') {
+      nextActivity = {
+        date: dateStr,
+        templateName: tpl?.name ?? 'Scheduled Workout',
+        label: special?.label,
+      };
+    }
+  }
+
+  return {
+    totalDays,
+    plannedStrengthDays,
+    plannedCardioDays,
+    plannedRecoveryDays,
+    plannedRestDays,
+    nextActivity,
+  };
+}
+
 export interface WeeklySummary {
   weekDates: string[];
   plannedStrength: number;
@@ -156,7 +333,9 @@ export function getWeeklySummary(
   recoveryLogs: RecoveryLog[],
   profile: UserProfile,
   overrides: ScheduleOverride[] = [],
-  referenceDate: string = getLocalDateString()
+  referenceDate: string = getLocalDateString(),
+  customWorkouts: WorkoutTemplate[] = [],
+  activePlan?: PlanSetupRecord | null
 ): WeeklySummary {
   const weekDates = getWeekDates(referenceDate);
   const weekSet = new Set(weekDates);
@@ -165,7 +344,7 @@ export function getWeeklySummary(
   let plannedCardio = 0;
 
   for (const d of weekDates) {
-    const tpl = getScheduledTemplateForDate(d, profile, overrides);
+    const tpl = getScheduledTemplateForDate(d, profile, overrides, customWorkouts, activePlan);
     if (tpl.type === 'strength') plannedStrength++;
     else if (tpl.type === 'cardio') plannedCardio++;
   }

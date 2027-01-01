@@ -13,6 +13,7 @@ export async function createBackupPayload(): Promise<BackupPayload> {
     achievements,
     customExercises,
     customWorkouts,
+    planSetups,
   ] = await Promise.all([
     db.profile.toArray(),
     db.workoutSessions.toArray(),
@@ -24,6 +25,7 @@ export async function createBackupPayload(): Promise<BackupPayload> {
     db.achievements.toArray(),
     db.customExercises.toArray(),
     db.customWorkouts.toArray(),
+    db.planSetups.toArray(),
   ]);
 
   const now = new Date().toISOString();
@@ -44,6 +46,7 @@ export async function createBackupPayload(): Promise<BackupPayload> {
       achievements,
       customExercises,
       customWorkouts,
+      planSetups,
     },
   };
 }
@@ -126,6 +129,7 @@ export async function importBackupPayload(
       db.achievements,
       db.customExercises,
       db.customWorkouts,
+      db.planSetups,
     ],
     async () => {
       if (mode === 'replace') {
@@ -140,6 +144,7 @@ export async function importBackupPayload(
           db.achievements.clear(),
           db.customExercises.clear(),
           db.customWorkouts.clear(),
+          db.planSetups.clear(),
         ]);
       }
 
@@ -162,6 +167,8 @@ export async function importBackupPayload(
         await db.customExercises.bulkPut(payload.data.customExercises);
       if (Array.isArray(payload.data.customWorkouts) && payload.data.customWorkouts.length > 0)
         await db.customWorkouts.bulkPut(payload.data.customWorkouts);
+      if (Array.isArray(payload.data.planSetups) && payload.data.planSetups.length > 0)
+        await db.planSetups.bulkPut(payload.data.planSetups);
     }
   );
 }

@@ -296,6 +296,53 @@ export const ProgressPage: React.FC = () => {
         }
       />
 
+      {/* Active Plan Baseline Benchmarks & Assessment Targets (planned, never fabricated PRs) */}
+      {profile.assessmentTargets && (
+        <Card className="border-[#9FE823]/30 bg-[#11150F] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Badge tone="lime">Baseline &amp; Assessment Targets</Badge>
+              {profile.assessmentTargets.frequencyDays && (
+                <Badge tone="neutral">
+                  Re-test every {profile.assessmentTargets.frequencyDays} days
+                </Badge>
+              )}
+            </div>
+            <span className="text-[11px] text-[#A5A5AA]">
+              Planned targets · Actual PRs come strictly from logged sets
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            {profile.assessmentTargets.startingBenchmarks &&
+              profile.assessmentTargets.startingBenchmarks.length > 0 && (
+                <div className="rounded-xl bg-[#0A0C0F] border border-[#222731] p-3 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#9FE823]">
+                    Starting Benchmarks
+                  </p>
+                  <ul className="space-y-1 text-[#D1D5DB]">
+                    {profile.assessmentTargets.startingBenchmarks.map((b, i) => (
+                      <li key={i}>• {b}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            {profile.assessmentTargets.milestones &&
+              profile.assessmentTargets.milestones.length > 0 && (
+                <div className="rounded-xl bg-[#0A0C0F] border border-[#222731] p-3 space-y-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#9FE823]">
+                    Planned Milestones
+                  </p>
+                  <ul className="space-y-1 text-[#D1D5DB]">
+                    {profile.assessmentTargets.milestones.map((m, i) => (
+                      <li key={i}>• {m}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+          </div>
+        </Card>
+      )}
+
       {/* Deterministic Athlete XP & Rank Breakdown */}
       <Card className="border-[#9FE823]/25 bg-gradient-to-r from-[#121610] via-[#121418] to-[#121418]">
         <div className="grid md:grid-cols-12 gap-4 items-center">

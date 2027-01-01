@@ -4,6 +4,7 @@ import type {
   BodyMeasurement,
   Exercise,
   NutritionLog,
+  PlanSetupRecord,
   RecoveryLog,
   ScheduleOverride,
   SetLog,
@@ -13,7 +14,7 @@ import type {
 } from '../types';
 import { getLocalDateString } from '../utils/dates';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export class CalisthenicsDB extends Dexie {
   profile!: Table<UserProfile, string>;
@@ -26,6 +27,7 @@ export class CalisthenicsDB extends Dexie {
   achievements!: Table<AchievementRecord, string>;
   customExercises!: Table<Exercise, string>;
   customWorkouts!: Table<WorkoutTemplate, string>;
+  planSetups!: Table<PlanSetupRecord, string>;
 
   constructor(name = 'Calisthenics365DB') {
     super(name);
@@ -50,6 +52,19 @@ export class CalisthenicsDB extends Dexie {
       achievements: 'id, unlockedAt',
       customExercises: 'id, category, name, createdAt',
       customWorkouts: 'id, type, createdAt',
+    });
+    this.version(3).stores({
+      profile: 'id',
+      workoutSessions: 'id, templateId, date, status, type, [date+status]',
+      setLogs: 'id, sessionId, exerciseId, [sessionId+exerciseId], createdAt',
+      bodyMeasurements: 'id, date, createdAt',
+      nutritionLogs: 'id, date, meal, [date+meal], createdAt',
+      recoveryLogs: 'id, date, status, createdAt',
+      scheduleOverrides: 'id, date, templateId',
+      achievements: 'id, unlockedAt',
+      customExercises: 'id, category, name, createdAt',
+      customWorkouts: 'id, type, createdAt',
+      planSetups: 'id, status, fingerprint, createdAt, updatedAt, appliedAt',
     });
   }
 }
@@ -144,6 +159,7 @@ export async function resetLocalDatabaseForNewUser(
       db.achievements,
       db.customExercises,
       db.customWorkouts,
+      db.planSetups,
     ],
     async () => {
       await Promise.all([
@@ -157,6 +173,7 @@ export async function resetLocalDatabaseForNewUser(
         db.achievements.clear(),
         db.customExercises.clear(),
         db.customWorkouts.clear(),
+        db.planSetups.clear(),
       ]);
       await db.profile.put(nextProfile);
     }

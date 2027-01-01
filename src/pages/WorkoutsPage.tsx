@@ -22,6 +22,7 @@ import {
   type SavedWorkoutDraft,
 } from '../components/ActiveWorkoutSession';
 import { AiCoachBridgePanel } from '../components/AiCoachBridgePanel';
+import { PromptToPlanPanel } from '../components/PromptToPlanPanel';
 import { ChallengeIntensityBar } from '../components/ChallengeIntensityBar';
 import { ExerciseLibraryTab } from '../components/ExerciseLibraryTab';
 import { Tilt3DCard } from '../components/landing/Kinetic3DPrimitives';
@@ -45,6 +46,9 @@ export const WorkoutsPage: React.FC = () => {
       : searchParams.get('tab') === 'library'
         ? 'library'
         : 'templates'
+  );
+  const [aiMode, setAiMode] = useState<'coach' | 'plan'>(() =>
+    searchParams.get('mode') === 'plan' ? 'plan' : 'coach'
   );
   const [activeTemplate, setActiveTemplate] = useState<WorkoutTemplate | null>(null);
   const [resumingDraft, setResumingDraft] = useState<SavedWorkoutDraft | null>(null);
@@ -101,6 +105,10 @@ export const WorkoutsPage: React.FC = () => {
     const requestedTab = searchParams.get('tab');
     if (requestedTab === 'ai' || requestedTab === 'library' || requestedTab === 'templates') {
       setTab(requestedTab);
+    }
+    const requestedMode = searchParams.get('mode');
+    if (requestedMode === 'plan' || requestedMode === 'coach') {
+      setAiMode(requestedMode);
     }
     const startId = searchParams.get('start');
     if (startId && allTemplates.length > 0 && !activeTemplate) {
@@ -376,20 +384,69 @@ export const WorkoutsPage: React.FC = () => {
           customExercises={customExercises}
         />
       ) : (
-        <AiCoachBridgePanel
-          profile={profile}
-          sessions={sessions}
-          setLogs={setLogs}
-          bodyMeasurements={bodyMeasurements}
-          nutritionLogs={nutritionLogs}
-          recoveryLogs={recoveryLogs}
-          customExercises={customExercises}
-          customWorkouts={customWorkouts}
-          onStartWorkout={(tpl) => {
-            setResumingDraft(null);
-            setActiveTemplate(tpl);
-          }}
-        />
+        <div className="space-y-5">
+          {/* Coaching Mode Switcher: ChatGPT Coach vs. Prompt-to-Plan */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-full bg-[#121418] border border-[#262930] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAiMode('coach');
+                  setSearchParams({ tab: 'ai', mode: 'coach' }, { replace: true });
+                }}
+                className={`pressable min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  aiMode === 'coach'
+                    ? 'bg-[#9FE823] text-[#090A0C]'
+                    : 'text-[#A5A5AA] hover:text-white'
+                }`}
+              >
+                ChatGPT Coach
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiMode('plan');
+                  setSearchParams({ tab: 'ai', mode: 'plan' }, { replace: true });
+                }}
+                className={`pressable min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  aiMode === 'plan'
+                    ? 'bg-[#9FE823] text-[#090A0C]'
+                    : 'text-[#A5A5AA] hover:text-white'
+                }`}
+              >
+                Prompt-to-Plan
+              </button>
+            </div>
+            <span className="text-xs text-[#9CA3AF]">
+              {aiMode === 'coach'
+                ? 'Single-workout export & import bridge'
+                : 'Full-challenge & program setup engine'}
+            </span>
+          </div>
+
+          {aiMode === 'coach' ? (
+            <AiCoachBridgePanel
+              profile={profile}
+              sessions={sessions}
+              setLogs={setLogs}
+              bodyMeasurements={bodyMeasurements}
+              nutritionLogs={nutritionLogs}
+              recoveryLogs={recoveryLogs}
+              customExercises={customExercises}
+              customWorkouts={customWorkouts}
+              onStartWorkout={(tpl) => {
+                setResumingDraft(null);
+                setActiveTemplate(tpl);
+              }}
+            />
+          ) : (
+            <PromptToPlanPanel
+              profile={profile}
+              customExercises={customExercises}
+              customWorkouts={customWorkouts}
+            />
+          )}
+        </div>
       )}
     </div>
   );

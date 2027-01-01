@@ -20,6 +20,7 @@ import {
   generateChatGptExportPacket,
   parseChatGptWorkoutImport,
   SAMPLE_CHATGPT_REPLY,
+  saveImportedWorkoutToDb,
   type ParsedExercisePreview,
 } from '../services/aiBridge';
 import type {
@@ -208,34 +209,12 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
     if (!previewWorkout || previewItems.length === 0) return;
     setSaving(true);
     try {
-      const finalWorkout: WorkoutTemplate = {
-        ...previewWorkout,
-        name: previewWorkout.name.trim() || 'AI Coach Custom Workout',
-        exercises: previewItems.map((i) => i.templateExercise),
-      };
-
-      const usedIds = new Set(finalWorkout.exercises.map((e) => e.exerciseId));
-      const newExercisesToSave = previewNewExercises.filter((ex) => usedIds.has(ex.id));
-
-      await db.transaction(
-        'rw',
-        [db.customExercises, db.customWorkouts, db.scheduleOverrides],
-        async () => {
-          if (newExercisesToSave.length > 0) {
-            await db.customExercises.bulkPut(newExercisesToSave);
-          }
-          await db.customWorkouts.put(finalWorkout);
-          if (action === 'schedule') {
-            await db.scheduleOverrides.put({
-              id: `ovr-${scheduleDate}`,
-              date: scheduleDate,
-              templateId: finalWorkout.id,
-              reason: 'Scheduled from AI Coach Bridge',
-              createdAt: new Date().toISOString(),
-            });
-          }
-        }
-      );
+      const finalWorkout = await saveImportedWorkoutToDb({
+        workout: previewWorkout,
+        items: previewItems,
+        newExercises: previewNewExercises,
+        scheduleDate: action === 'schedule' ? scheduleDate : undefined,
+      });
 
       if (user) {
         void syncNow();
@@ -475,8 +454,15 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
           <textarea
             value={pasteText}
             onChange={(e) => {
-              setPasteText(e.target.value);
+              const next = e.target.value;
+              setPasteText(next);
               if (parseError) setParseError(null);
+              if (!next.trim() && previewWorkout) {
+                setPreviewWorkout(null);
+                setPreviewItems([]);
+                setPreviewNewExercises([]);
+                setPreviewWarnings([]);
+              }
             }}
             rows={6}
             placeholder="Paste ChatGPT's entire message here (intro text + ```json ... ``` block). Calisthenics 365 will automatically extract the workout!"
@@ -497,19 +483,16 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
           {/* Visual Preview Card */}
           {previewWorkout && previewItems.length > 0 && (
             <div className="rounded-2xl bg-[#101216] border border-[#A3E635]/40 p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex-1 min-w-[200px]">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#A3E635] mb-1">
-                    Imported Workout Name
-                  </label>
-                  <input
-                    type="text"
-                    value={previewWorkout.name}
-                    onChange={(e) =>
-                      setPreviewWorkout({ ...previewWorkout, name: e.target.value })
-                    }
-                    className="w-full min-h-[40px] rounded-xl bg-[#15181D] border border-[#262B35] px-3 py-1.5 text-sm font-bold text-[#F3F4F6]"
-                  />
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#222731]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="neutral">Preview Only · Not Saved Yet</Badge>
+                  <Badge tone="lime">
+                    {previewItems.length} {previewItems.length === 1 ? 'Exercise' : 'Exercises'}
+                  </Badge>
+                  <span className="text-[11px] font-mono text-[#9CA3AF]">
+                    {previewItems.reduce((sum, item) => sum + item.templateExercise.setsMax, 0)}{' '}
+                    sets · ~{previewWorkout.estimatedDurationMin} min
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Badge tone="lime">
@@ -523,84 +506,124 @@ export const AiCoachBridgePanel: React.FC<Props> = ({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#A3E635] mb-1">
+                    Planned Workout Name (Confirm Below to Save)
+                  </label>
+                  <input
+                    type="text"
+                    value={previewWorkout.name}
+                    onChange={(e) =>
+                      setPreviewWorkout({ ...previewWorkout, name: e.target.value })
+                    }
+                    className="w-full min-h-[40px] rounded-xl bg-[#15181D] border border-[#262B35] px-3 py-1.5 text-sm font-bold text-[#F3F4F6]"
+                  />
+                </div>
+              </div>
+
+              {previewWorkout.coachNotes && (
+                <p className="text-xs text-[#9CA3AF] bg-[#15181D] border border-[#222731] rounded-xl px-3 py-2 leading-relaxed">
+                  {previewWorkout.coachNotes}
+                </p>
+              )}
+
               {previewWarnings.length > 0 && (
                 <p className="text-[11px] text-amber-300">{previewWarnings.join(' ')}</p>
               )}
 
               <ul className="space-y-2">
-                {previewItems.map((item, idx) => (
-                  <li
-                    key={`${item.exercise.id}-${idx}`}
-                    className="rounded-xl bg-[#15181D] border border-[#222731] p-3 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-bold text-[#F3F4F6]">
-                            {idx + 1}. {item.exercise.name}
-                          </span>
-                          <Badge tone={item.isNewCustom ? 'sky' : 'lime'}>
-                            {item.isNewCustom ? 'New Custom' : 'Matched Library'}
-                          </Badge>
-                        </div>
-                        {item.templateExercise.notes && (
-                          <p className="text-[11px] text-[#9CA3AF] mt-1 leading-snug">
-                            {item.templateExercise.notes}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removePreviewItem(idx)}
-                        aria-label={`Remove ${item.exercise.name}`}
-                        className="pressable shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-[#1F242D] text-[#9CA3AF] hover:text-rose-400"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                {previewItems.map((item, idx) => {
+                  const te = item.templateExercise;
+                  const unitLabel = te.trackingType.includes('seconds')
+                    ? 'sec'
+                    : te.trackingType === 'minutes'
+                      ? 'min'
+                      : 'reps';
+                  const perSideSuffix = te.trackingType.includes('per_side') ? '/side' : '';
+                  const setsDisplay =
+                    te.setsMin === te.setsMax ? `${te.setsMax}` : `${te.setsMin}–${te.setsMax}`;
+                  const targetDisplay =
+                    te.targetMin === te.targetMax
+                      ? `${te.targetMax}`
+                      : `${te.targetMin}–${te.targetMax}`;
 
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#222731]/70">
-                      <span className="text-[10px] uppercase tracking-wider text-[#6B7280] mr-1">
-                        Prescription
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={8}
-                        aria-label={`Sets for ${item.exercise.name}`}
-                        value={item.templateExercise.setsMax}
-                        onChange={(e) => {
-                          const v = Math.max(1, Math.min(8, Number(e.target.value) || 1));
-                          updatePreviewItem(idx, { setsMin: v, setsMax: v });
-                        }}
-                        className="w-12 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
-                      />
-                      <span className="text-[11px] text-[#6B7280]">sets ×</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={300}
-                        aria-label={`Target for ${item.exercise.name}`}
-                        value={item.templateExercise.targetMax}
-                        onChange={(e) => {
-                          const v = Math.max(1, Number(e.target.value) || 1);
-                          updatePreviewItem(idx, {
-                            targetMin: Math.min(item.templateExercise.targetMin, v),
-                            targetMax: v,
-                          });
-                        }}
-                        className="w-14 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
-                      />
-                      <span className="text-[11px] text-[#9CA3AF]">
-                        {item.templateExercise.trackingType.includes('seconds')
-                          ? 'sec'
-                          : item.templateExercise.trackingType === 'minutes'
-                            ? 'min'
-                            : 'reps'}
-                      </span>
-                    </div>
-                  </li>
-                ))}
+                  return (
+                    <li
+                      key={`${item.exercise.id}-${idx}`}
+                      className="rounded-xl bg-[#15181D] border border-[#222731] p-3 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#F3F4F6]">
+                              {idx + 1}. {item.exercise.name}
+                            </span>
+                            <Badge tone={item.isNewCustom ? 'sky' : 'lime'}>
+                              {item.isNewCustom ? 'New Custom' : 'Matched Library'}
+                            </Badge>
+                          </div>
+                          <p className="text-[11px] font-mono text-[#D4FF94] mt-1">
+                            {setsDisplay} sets × {targetDisplay} {unitLabel}
+                            {perSideSuffix}
+                            {te.restSeconds > 0 ? ` · ${te.restSeconds}s rest` : ''}
+                          </p>
+                          {te.notes && (
+                            <p className="text-[11px] text-[#9CA3AF] mt-1 leading-snug">
+                              {te.notes}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removePreviewItem(idx)}
+                          aria-label={`Remove ${item.exercise.name}`}
+                          className="pressable shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-[#1F242D] text-[#9CA3AF] hover:text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#222731]/70">
+                        <span className="text-[10px] uppercase tracking-wider text-[#6B7280] mr-1">
+                          Adjust
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={8}
+                          aria-label={`Sets for ${item.exercise.name}`}
+                          value={te.setsMax}
+                          onChange={(e) => {
+                            const v = Math.max(1, Math.min(8, Number(e.target.value) || 1));
+                            updatePreviewItem(idx, { setsMin: v, setsMax: v });
+                          }}
+                          className="w-12 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
+                        />
+                        <span className="text-[11px] text-[#6B7280]">sets ×</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={300}
+                          aria-label={`Target for ${item.exercise.name}`}
+                          value={te.targetMax}
+                          onChange={(e) => {
+                            const v = Math.max(1, Number(e.target.value) || 1);
+                            updatePreviewItem(idx, {
+                              targetMin: Math.min(te.targetMin, v),
+                              targetMax: v,
+                            });
+                          }}
+                          className="w-14 h-8 rounded-lg bg-[#0E1013] border border-[#262B35] text-center text-xs font-mono text-[#F3F4F6]"
+                        />
+                        <span className="text-[11px] text-[#9CA3AF]">
+                          {unitLabel}
+                          {perSideSuffix}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { db } from '../db/database';
-import { useRecoveryLogs } from '../hooks/useAppData';
+import { useProfile, useRecoveryLogs } from '../hooks/useAppData';
 import { springs } from '../lib/motionTokens';
 import { calculateReadinessScore } from '../services/metrics';
 import type { RecoveryLog, RecoveryStatus } from '../types';
@@ -75,6 +75,7 @@ function getRecoverySuggestion(log: {
 
 export const RecoveryPage: React.FC = () => {
   const { showToast } = useToast();
+  const profile = useProfile();
   const logs = useRecoveryLogs();
   const [date, setDate] = useState(getLocalDateString());
   const [sleepHours, setSleepHours] = useState(7.5);
@@ -167,7 +168,11 @@ export const RecoveryPage: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Recovery & Habit Tracker"
-        subtitle="Track sleep (7–9 hour goal), soreness, hydration, and mobility. Sustainable progress happens when you recover as intentionally as you train."
+        subtitle={
+          profile?.recoveryTargets
+            ? `Active plan targets: ${profile.recoveryTargets.sleepHoursMin}–${profile.recoveryTargets.sleepHoursMax}h sleep · ${profile.recoveryTargets.waterLiters}L hydration daily. Sustainable progress happens when you recover as intentionally as you train.`
+            : 'Track sleep (7–9 hour goal), soreness, hydration, and mobility. Sustainable progress happens when you recover as intentionally as you train.'
+        }
       />
 
       <div className="grid lg:grid-cols-12 gap-5">

@@ -1,3 +1,4 @@
+import { db, type CalisthenicsDB } from '../db/database';
 import { EXERCISES } from '../data/exercises';
 import { getChallengeTrack, PROGRAM_PHASES } from '../data/program';
 import type {
@@ -43,7 +44,7 @@ export const AI_PROMPT_PRESETS: AiPresetMeta[] = [
   {
     id: 'review_progress',
     label: 'Review Progress',
-    shortDesc: 'Critique 30d stats + optional workout',
+    shortDesc: 'Critique 30d stats + JSON workout',
     includesJsonSchema: true,
   },
   {
@@ -78,6 +79,61 @@ export interface ExportPacketOptions {
   daysWindow?: number;
   extraUserGoal?: string;
 }
+
+export interface WorkoutImportExerciseJson {
+  name: string;
+  sets: number | string;
+  reps: number | string;
+  exerciseId?: string;
+  category?: ExerciseCategory;
+  trackingType?: TrackingType;
+  restSeconds?: number;
+  notes?: string;
+}
+
+export interface WorkoutImportJson {
+  workoutName: string;
+  subtitle?: string;
+  type?: 'strength' | 'cardio' | 'recovery';
+  estimatedDurationMin?: number;
+  coachNotes?: string;
+  exercises: WorkoutImportExerciseJson[];
+}
+
+export const NO_IMPORTABLE_WORKOUT_ERROR =
+  'No importable workout found. Ask ChatGPT to include the complete JSON workout block from your exported coaching packet.';
+
+export const MANDATORY_JSON_EXPORT_DIRECTIVE =
+  'Your response MUST include at least one valid importable workout JSON block using the exact schema below. Place the JSON inside a fenced ```json code block. Do not omit the JSON block even when providing coaching explanations.';
+
+export const MINIMAL_VALID_WORKOUT_EXAMPLE: WorkoutImportJson = {
+  workoutName: 'AI Coach — Upper Push & Core Builder',
+  subtitle: 'Equipment-free chest, shoulders & hollow core',
+  type: 'strength',
+  estimatedDurationMin: 30,
+  coachNotes: 'Keep ~2 reps in reserve on every set; slow 2s lowering phase.',
+  exercises: [
+    {
+      exerciseId: 'standard-pushups',
+      name: 'Standard Push-ups',
+      category: 'Chest',
+      sets: 3,
+      reps: '5-8',
+      trackingType: 'reps',
+      restSeconds: 90,
+      notes: 'Chest 2 cm above floor, crisp lockout.',
+    },
+    {
+      name: 'Scapular Push-ups',
+      category: 'Shoulders',
+      sets: 2,
+      reps: '10-12',
+      trackingType: 'reps',
+      restSeconds: 60,
+      notes: 'Arms locked straight; protract and retract shoulder blades smoothly.',
+    },
+  ],
+};
 
 function getCutoffDate(todayStr: string, daysWindow: number): string {
   const d = parseLocalDate(todayStr);
@@ -259,15 +315,15 @@ export function generateChatGptExportPacket(
   lines.push('', '## Coaching Request');
   if (options.preset === 'build_workout') {
     lines.push(
-      'Act as my calisthenics coach. Based strictly on my equipment, experience, and recent performance above, design ONE focused bodyweight workout I can run next. Respect my equipment limits (never prescribe pull-up bar exercises if I have no pull-up bar). Give brief coaching tips first, then include the exact JSON block below so I can paste your reply directly into Calisthenics 365.'
+      'Act as my calisthenics coach. Based strictly on my equipment, experience, and recorded performance above, design ONE focused bodyweight workout I can run next. Respect my equipment limits (never prescribe pull-up bar exercises if I have no pull-up bar).'
     );
   } else if (options.preset === 'review_progress') {
     lines.push(
-      'Act as my calisthenics coach. Review my last 30 days honestly: highlight what is working, identify 1–2 weak links or recovery/consistency gaps, and tell me what to focus on next week. If helpful, also include ONE recommended tune-up workout in the exact JSON block below so I can import it straight into Calisthenics 365.'
+      'Act as my calisthenics coach. Review my last 30 days honestly: highlight what is working, identify 1–2 weak links or recovery/consistency gaps, tell me what to focus on next week, and design ONE recommended tune-up workout I can import straight into Calisthenics 365.'
     );
   } else if (options.preset === 'break_plateau') {
     lines.push(
-      'Act as my calisthenics coach. I want to break through a strength or endurance plateau using progressive bodyweight variations, tempo work, or smarter volume—strictly matching my available equipment. Explain the strategy concisely, then include the exact JSON workout block below so I can import it into Calisthenics 365.'
+      'Act as my calisthenics coach. I want to break through a strength or endurance plateau using progressive bodyweight variations, tempo work, or smarter volume—strictly matching my available equipment. Explain the strategy concisely and provide ONE importable workout.'
     );
   } else {
     lines.push(
@@ -284,42 +340,39 @@ export function generateChatGptExportPacket(
 
     lines.push(
       '',
-      '## Required Output Format for Calisthenics 365 Auto-Import',
-      'Include ONE fenced ```json block at the end of your reply using this exact structure (reuse existing exercise IDs when they fit, or invent a clear new name and the app will auto-create it):',
+      '### Required Coaching Response Structure',
+      'Include all of the following in your reply:',
+      '1. Coaching assessment — honest review based ONLY on the recorded data above. Do not fabricate workout history, PRs, or completed sessions.',
+      '2. Recommended workout — clearly label this as a **planned workout** (distinct from **completed workouts** in my history above).',
+      '3. Exercise instructions — concise, joint-safe form cues matching my available equipment.',
+      '4. Sets and repetitions — explicit sets, rep/hold targets, and rest intervals.',
+      '5. Progression recommendations — when and how to progress or regress safely.',
+      '6. Recovery and nutrition notes — when applicable, aligned with maintenance-oriented protein and sleep targets.',
+      '7. One valid importable JSON workout — placed at the end of your reply using the exact schema below.',
       '',
+      '## Required Output Format for Calisthenics 365 Auto-Import',
+      MANDATORY_JSON_EXPORT_DIRECTIVE,
+      '',
+      '### Exact Workout JSON Schema',
+      '- **Required Workout Properties**:',
+      '  - `workoutName` (`string`, non-empty): Title of the planned workout.',
+      '  - `exercises` (`array`, non-empty): Ordered list of exercise objects.',
+      '- **Optional Workout Properties**:',
+      '  - `subtitle` (`string`): Short focus summary.',
+      '  - `type` (`"strength" | "cardio" | "recovery"`, default `"strength"`).',
+      '  - `estimatedDurationMin` (`number`, 5–180): Estimated session duration in minutes.',
+      '  - `coachNotes` (`string`): Overall coaching cues or RPE/RIR guidance.',
+      '- **Exercise Object Structure** (each item in `exercises`):',
+      '  - Required: `name` (`string`, non-empty), `sets` (`number` 1–8 or range string like `"2-3"`), `reps` (`number` or range string like `"5-8"`, `"20-30s"`, `"10/side"`).',
+      '  - Optional: `exerciseId` (`string` from built-in catalog below), `category` (`"Chest" | "Back" | "Shoulders" | "Arms" | "Core" | "Quadriceps" | "Hamstrings" | "Glutes" | "Calves" | "Cardio" | "Mobility"`), `trackingType` (`"reps" | "seconds" | "reps_per_side" | "seconds_per_side" | "minutes"`, default `"reps"`), `restSeconds` (`number` 0–300, default `75`), `notes` (`string`).',
+      '- **Parser Requirements**:',
+      '  - Strict valid JSON only (double quotes, no comments, no trailing commas).',
+      '  - Represent ONE planned workout template (never completed workout logs or history).',
+      '  - Reuse built-in `exerciseId` values when they fit, or omit `exerciseId` and give a clear `name` so the app can create a custom exercise.',
+      '',
+      '### Minimal Valid Example',
       '```json',
-      JSON.stringify(
-        {
-          workoutName: 'AI Coach — Upper Push & Core Builder',
-          subtitle: 'Equipment-free chest, shoulders & hollow core',
-          type: 'strength',
-          estimatedDurationMin: 30,
-          coachNotes: 'Keep ~2 reps in reserve on every set; slow 2s lowering phase.',
-          exercises: [
-            {
-              exerciseId: 'standard-pushups',
-              name: 'Standard Push-ups',
-              category: 'Chest',
-              sets: 3,
-              reps: '5-8',
-              trackingType: 'reps',
-              restSeconds: 90,
-              notes: 'Chest 2 cm above floor, crisp lockout.',
-            },
-            {
-              name: 'Scapular Push-ups',
-              category: 'Shoulders',
-              sets: 2,
-              reps: '10-12',
-              trackingType: 'reps',
-              restSeconds: 60,
-              notes: 'Arms locked straight; protract and retract shoulder blades smoothly.',
-            },
-          ],
-        },
-        null,
-        2
-      ),
+      JSON.stringify(MINIMAL_VALID_WORKOUT_EXAMPLE, null, 2),
       '```',
       '',
       `Built-in compatible exercise IDs you can reuse: ${builtInCatalog}`
@@ -447,17 +500,16 @@ export function inferIllustrationKey(category: ExerciseCategory, name: string): 
   }
 }
 
-function parseRange(
-  raw: unknown,
-  fallbackMin: number,
-  fallbackMax: number
-): { min: number; max: number; inferredUnit?: TrackingType } {
+function parseStrictRange(
+  raw: unknown
+): { min: number; max: number; inferredUnit?: TrackingType } | null {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
     const v = Math.round(raw);
     return { min: v, max: v };
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return null;
     const isPerSide = /\/side|per side|each|per leg|per arm/.test(trimmed);
     const isSec = /\b(s|sec|secs|second|seconds)\b|\d+s\b/.test(trimmed);
     const isMin = /\b(m|min|mins|minute|minutes)\b/.test(trimmed);
@@ -479,14 +531,14 @@ function parseRange(
       return { min: nums[0], max: nums[0], inferredUnit };
     }
   }
-  return { min: fallbackMin, max: fallbackMax };
+  return null;
 }
 
 function normalizeTrackingType(
   raw: unknown,
   inferred?: TrackingType,
   fallback: TrackingType = 'reps'
-): TrackingType {
+): { ok: true; value: TrackingType } | { ok: false; error: string } {
   const valid: TrackingType[] = [
     'reps',
     'seconds',
@@ -494,61 +546,81 @@ function normalizeTrackingType(
     'seconds_per_side',
     'minutes',
   ];
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: inferred ?? fallback };
+  }
   if (typeof raw === 'string') {
     const lowered = raw.trim().toLowerCase().replace(/\s+/g, '_');
-    if (valid.includes(lowered as TrackingType)) return lowered as TrackingType;
-    if (lowered.includes('sec') && lowered.includes('side')) return 'seconds_per_side';
-    if (lowered.includes('sec') || lowered === 'time' || lowered === 'hold') return 'seconds';
-    if (lowered.includes('min')) return 'minutes';
+    if (valid.includes(lowered as TrackingType)) return { ok: true, value: lowered as TrackingType };
+    if (lowered.includes('sec') && lowered.includes('side'))
+      return { ok: true, value: 'seconds_per_side' };
+    if (lowered.includes('sec') || lowered === 'time' || lowered === 'hold')
+      return { ok: true, value: 'seconds' };
+    if (lowered.includes('min')) return { ok: true, value: 'minutes' };
     if (lowered.includes('side') || lowered.includes('leg') || lowered.includes('arm'))
-      return 'reps_per_side';
+      return { ok: true, value: 'reps_per_side' };
   }
-  return inferred ?? fallback;
+  return {
+    ok: false,
+    error: `Invalid "trackingType" (${String(raw)}). Must be one of: ${valid.join(', ')}.`,
+  };
+}
+
+interface JsonCandidate {
+  text: string;
+  source: 'fenced' | 'raw' | 'brace';
 }
 
 /**
- * Extracts a JSON object string from a raw ChatGPT reply that may contain
- * intro/outro prose, markdown code fences, or minor trailing commas.
+ * Extracts JSON candidates from a raw ChatGPT reply that may contain
+ * intro/outro prose, markdown code fences, or harmless whitespace.
  */
-function extractJsonCandidates(rawText: string): string[] {
-  const candidates: string[] = [];
-  const trimmed = rawText.trim();
+function extractJsonCandidates(rawText: string): JsonCandidate[] {
+  const candidates: JsonCandidate[] = [];
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return candidates;
 
   // 1. Fenced code blocks (```json ... ``` or ``` ... ```)
-  const fenceRegex = /```(?:json|JSON)?\s*([\s\S]*?)```/g;
+  const fenceRegex = /```(?:json|JSON)?[ \t]*\r?\n?([\s\S]*?)```/g;
   let match: RegExpExecArray | null;
   while ((match = fenceRegex.exec(trimmed)) !== null) {
-    if (match[1]?.trim()) {
-      candidates.push(match[1].trim());
+    const block = match[1]?.trim();
+    if (block) {
+      candidates.push({ text: block, source: 'fenced' });
     }
   }
 
-  // 2. Raw text itself if it starts with {
+  // 2. Raw text itself if it starts with { and ends with }
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    candidates.push(trimmed);
+    candidates.push({ text: trimmed, source: 'raw' });
   }
 
-  // 3. First outermost balanced { ... } substring
+  // 3. First outermost { ... } substring (fallback if ChatGPT omitted code fences)
   const firstBrace = trimmed.indexOf('{');
   const lastBrace = trimmed.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
-    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+    const slice = trimmed.slice(firstBrace, lastBrace + 1).trim();
+    if (!candidates.some((c) => c.text === slice)) {
+      candidates.push({ text: slice, source: 'brace' });
+    }
   }
 
   return candidates;
 }
 
-function tryParseJsonRelaxed(text: string): unknown | null {
+function tryParseJsonWithError(
+  text: string
+): { ok: true; value: unknown } | { ok: false; syntaxError: string } {
   try {
-    return JSON.parse(text);
-  } catch {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (err) {
     // Strip trailing commas before } or ] (common LLM slip)
     const cleaned = text.replace(/,\s*([}\]])/g, '$1');
     try {
-      return JSON.parse(cleaned);
+      return { ok: true, value: JSON.parse(cleaned) };
     } catch {
-      return null;
+      const msg = err instanceof Error ? err.message : 'Malformed JSON syntax';
+      return { ok: false, syntaxError: msg };
     }
   }
 }
@@ -561,37 +633,120 @@ export function parseChatGptWorkoutImport(
   if (candidates.length === 0) {
     return {
       ok: false,
-      error:
-        'No JSON workout block found. Copy ChatGPT’s full reply (including the ```json ... ``` block) and paste it here.',
+      error: NO_IMPORTABLE_WORKOUT_ERROR,
     };
   }
 
-  let parsedObj: Record<string, unknown> | null = null;
+  const parsedObjects: Record<string, unknown>[] = [];
+  let firstFencedOrRawSyntaxError: string | null = null;
+  let sawNonObjectJson = false;
+
   for (const candidate of candidates) {
-    const attempt = tryParseJsonRelaxed(candidate);
-    if (attempt && typeof attempt === 'object' && !Array.isArray(attempt)) {
-      const rec = attempt as Record<string, unknown>;
-      if (Array.isArray(rec.exercises)) {
-        parsedObj = rec;
-        break;
-      }
-      // Handle nested `{ workout: { exercises: [...] } }`
+    const attempt = tryParseJsonWithError(candidate.text);
+    if (!attempt.ok) {
       if (
-        rec.workout &&
-        typeof rec.workout === 'object' &&
-        Array.isArray((rec.workout as Record<string, unknown>).exercises)
+        (candidate.source === 'fenced' || candidate.source === 'raw') &&
+        !firstFencedOrRawSyntaxError
       ) {
-        parsedObj = rec.workout as Record<string, unknown>;
-        break;
+        firstFencedOrRawSyntaxError = attempt.syntaxError;
       }
+      continue;
+    }
+    if (attempt.value && typeof attempt.value === 'object' && !Array.isArray(attempt.value)) {
+      parsedObjects.push(attempt.value as Record<string, unknown>);
+    } else {
+      sawNonObjectJson = true;
     }
   }
 
-  if (!parsedObj || !Array.isArray(parsedObj.exercises) || parsedObj.exercises.length === 0) {
+  if (parsedObjects.length === 0) {
+    if (firstFencedOrRawSyntaxError) {
+      return {
+        ok: false,
+        error: `Invalid JSON syntax in workout block: ${firstFencedOrRawSyntaxError}.`,
+      };
+    }
+    if (sawNonObjectJson) {
+      return {
+        ok: false,
+        error:
+          'Invalid workout JSON: root value must be a JSON object containing "workoutName" and "exercises".',
+      };
+    }
+    return {
+      ok: false,
+      error: NO_IMPORTABLE_WORKOUT_ERROR,
+    };
+  }
+
+  // Prefer a candidate that contains an `exercises` array (or nested `workout.exercises`),
+  // otherwise validate the first parsed JSON object so arbitrary JSON fails with schema errors.
+  let parsedObj: Record<string, unknown> = parsedObjects[0];
+  for (const rec of parsedObjects) {
+    if (Array.isArray(rec.exercises)) {
+      parsedObj = rec;
+      break;
+    }
+    if (
+      rec.workout &&
+      typeof rec.workout === 'object' &&
+      !Array.isArray(rec.workout) &&
+      Array.isArray((rec.workout as Record<string, unknown>).exercises)
+    ) {
+      parsedObj = rec.workout as Record<string, unknown>;
+      break;
+    }
+  }
+
+  // Validate required workout-level properties
+  const rawTitle =
+    (typeof parsedObj.workoutName === 'string' && parsedObj.workoutName.trim()) ||
+    (typeof parsedObj.name === 'string' && parsedObj.name.trim()) ||
+    (typeof parsedObj.title === 'string' && parsedObj.title.trim()) ||
+    '';
+
+  if (!rawTitle) {
     return {
       ok: false,
       error:
-        'Found JSON, but it does not contain a non-empty "exercises" list. Ask ChatGPT to reply using the Calisthenics 365 JSON template.',
+        'Invalid workout JSON: missing required property "workoutName" (non-empty string).',
+    };
+  }
+
+  if (!Array.isArray(parsedObj.exercises) || parsedObj.exercises.length === 0) {
+    return {
+      ok: false,
+      error:
+        'Invalid workout JSON: missing required property "exercises" (must be a non-empty array).',
+    };
+  }
+
+  const rawType = parsedObj.type;
+  if (
+    rawType !== undefined &&
+    rawType !== 'strength' &&
+    rawType !== 'cardio' &&
+    rawType !== 'recovery'
+  ) {
+    return {
+      ok: false,
+      error: `Invalid workout JSON: "type" must be "strength", "cardio", or "recovery" (received ${JSON.stringify(rawType)}).`,
+    };
+  }
+  const workoutType: 'strength' | 'cardio' | 'recovery' =
+    rawType === 'cardio' || rawType === 'recovery' ? rawType : 'strength';
+
+  if (
+    parsedObj.estimatedDurationMin !== undefined &&
+    (typeof parsedObj.estimatedDurationMin !== 'number' ||
+      !Number.isFinite(parsedObj.estimatedDurationMin) ||
+      parsedObj.estimatedDurationMin < 5 ||
+      parsedObj.estimatedDurationMin > 180)
+  ) {
+    return {
+      ok: false,
+      error:
+        'Invalid workout JSON: "estimatedDurationMin" must be a number between 5 and 180.',
     };
   }
 
@@ -610,13 +765,22 @@ export function parseChatGptWorkoutImport(
 
   const rawExercises = parsedObj.exercises as unknown[];
 
-  rawExercises.forEach((rawItem, idx) => {
-    if (!rawItem || typeof rawItem !== 'object') {
-      warnings.push(`Skipped invalid entry #${idx + 1}.`);
-      return;
+  for (let idx = 0; idx < rawExercises.length; idx++) {
+    const rawItem = rawExercises[idx];
+    const label = `Exercise #${idx + 1}`;
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      return {
+        ok: false,
+        error: `Invalid workout JSON: ${label} must be an object.`,
+      };
     }
     const r = rawItem as Record<string, unknown>;
-    const rawId = typeof r.exerciseId === 'string' ? r.exerciseId.trim() : typeof r.id === 'string' ? r.id.trim() : '';
+    const rawId =
+      typeof r.exerciseId === 'string'
+        ? r.exerciseId.trim()
+        : typeof r.id === 'string'
+          ? r.id.trim()
+          : '';
     const rawName =
       typeof r.name === 'string' && r.name.trim()
         ? r.name.trim()
@@ -627,8 +791,10 @@ export function parseChatGptWorkoutImport(
             : '';
 
     if (!rawName) {
-      warnings.push(`Skipped exercise #${idx + 1} because it had no name.`);
-      return;
+      return {
+        ok: false,
+        error: `Invalid workout JSON: ${label} is missing required property "name" (or "exerciseId").`,
+      };
     }
 
     // Attempt match: exact ID -> slugified ID -> exact normalized name -> partial built-in match
@@ -645,33 +811,63 @@ export function parseChatGptWorkoutImport(
       });
     }
 
-    const setsParsed =
-      r.setsMin !== undefined || r.setsMax !== undefined
-        ? {
-            min: Math.max(1, Number(r.setsMin ?? r.setsMax) || 2),
-            max: Math.max(1, Number(r.setsMax ?? r.setsMin) || 3),
-          }
-        : parseRange(r.sets, matched?.defaultSetsMin ?? 2, matched?.defaultSetsMax ?? 3);
+    // Strictly require `sets` (or `setsMin`/`setsMax`)
+    let setsParsed: { min: number; max: number } | null = null;
+    if (r.setsMin !== undefined || r.setsMax !== undefined) {
+      const sMin = Number(r.setsMin ?? r.setsMax);
+      const sMax = Number(r.setsMax ?? r.setsMin);
+      if (Number.isFinite(sMin) && Number.isFinite(sMax) && sMin > 0 && sMax > 0) {
+        setsParsed = {
+          min: Math.round(Math.min(sMin, sMax)),
+          max: Math.round(Math.max(sMin, sMax)),
+        };
+      }
+    } else if (r.sets !== undefined) {
+      setsParsed = parseStrictRange(r.sets);
+    }
 
+    if (!setsParsed) {
+      return {
+        ok: false,
+        error: `Invalid workout JSON: ${label} ("${rawName}") is missing or has invalid required property "sets" (expected positive number 1–8 or range like "2-3").`,
+      };
+    }
+
+    // Strictly require `reps` (or `target` / `duration` / `hold` / `targetMin` / `targetMax`)
     const targetRaw = r.reps ?? r.target ?? r.duration ?? r.hold;
-    const targetParsed =
-      r.targetMin !== undefined || r.targetMax !== undefined
-        ? {
-            min: Math.max(1, Number(r.targetMin ?? r.targetMax) || 8),
-            max: Math.max(1, Number(r.targetMax ?? r.targetMin) || 12),
-            inferredUnit: undefined,
-          }
-        : parseRange(
-            targetRaw,
-            matched?.defaultTargetMin ?? 8,
-            matched?.defaultTargetMax ?? 12
-          );
+    let targetParsed: { min: number; max: number; inferredUnit?: TrackingType } | null = null;
+    if (r.targetMin !== undefined || r.targetMax !== undefined) {
+      const tMin = Number(r.targetMin ?? r.targetMax);
+      const tMax = Number(r.targetMax ?? r.targetMin);
+      if (Number.isFinite(tMin) && Number.isFinite(tMax) && tMin > 0 && tMax > 0) {
+        targetParsed = {
+          min: Math.round(Math.min(tMin, tMax)),
+          max: Math.round(Math.max(tMin, tMax)),
+        };
+      }
+    } else if (targetRaw !== undefined) {
+      targetParsed = parseStrictRange(targetRaw);
+    }
 
-    const trackingType = normalizeTrackingType(
+    if (!targetParsed) {
+      return {
+        ok: false,
+        error: `Invalid workout JSON: ${label} ("${rawName}") is missing or has invalid required property "reps" (expected positive number or range like "8-12" or "20-30s").`,
+      };
+    }
+
+    const trackingRes = normalizeTrackingType(
       r.trackingType ?? r.unit,
       targetParsed.inferredUnit,
       matched?.trackingType ?? 'reps'
     );
+    if (!trackingRes.ok) {
+      return {
+        ok: false,
+        error: `Invalid workout JSON: ${label} ("${rawName}") — ${trackingRes.error}`,
+      };
+    }
+    const trackingType = trackingRes.value;
 
     const restRaw = r.restSeconds ?? r.rest;
     const restSeconds =
@@ -735,8 +931,8 @@ export function parseChatGptWorkoutImport(
           equipmentDependent: false,
           difficulty,
           trackingType,
-          defaultSetsMin: setsParsed.min,
-          defaultSetsMax: Math.max(setsParsed.min, setsParsed.max),
+          defaultSetsMin: Math.max(1, Math.min(8, setsParsed.min)),
+          defaultSetsMax: Math.max(1, Math.min(8, Math.max(setsParsed.min, setsParsed.max))),
           defaultTargetMin: targetParsed.min,
           defaultTargetMax: Math.max(targetParsed.min, targetParsed.max),
           startingPosition:
@@ -762,7 +958,7 @@ export function parseChatGptWorkoutImport(
     const templateExercise: TemplateExercise = {
       exerciseId: exerciseRecord.id,
       setsMin: Math.max(1, Math.min(8, setsParsed.min)),
-      setsMax: Math.max(setsParsed.min, Math.min(8, setsParsed.max)),
+      setsMax: Math.max(1, Math.min(8, Math.max(setsParsed.min, setsParsed.max))),
       targetMin: Math.max(1, targetParsed.min),
       targetMax: Math.max(targetParsed.min, targetParsed.max),
       trackingType,
@@ -776,33 +972,14 @@ export function parseChatGptWorkoutImport(
       matchedBuiltIn: Boolean(matched && !matched.isCustom),
       isNewCustom,
     });
-  });
-
-  if (items.length === 0) {
-    return {
-      ok: false,
-      error: 'None of the exercises in the JSON could be parsed cleanly.',
-    };
   }
-
-  const rawTitle =
-    (typeof parsedObj.workoutName === 'string' && parsedObj.workoutName.trim()) ||
-    (typeof parsedObj.name === 'string' && parsedObj.name.trim()) ||
-    (typeof parsedObj.title === 'string' && parsedObj.title.trim()) ||
-    'AI Coach Custom Workout';
 
   const rawSubtitle =
     (typeof parsedObj.subtitle === 'string' && parsedObj.subtitle.trim()) ||
     `Imported from ChatGPT · ${items.length} exercises`;
 
-  const rawType = parsedObj.type;
-  const workoutType: 'strength' | 'cardio' | 'recovery' =
-    rawType === 'cardio' || rawType === 'recovery' ? rawType : 'strength';
-
   const estimatedDurationMin =
-    typeof parsedObj.estimatedDurationMin === 'number' &&
-    parsedObj.estimatedDurationMin >= 5 &&
-    parsedObj.estimatedDurationMin <= 180
+    typeof parsedObj.estimatedDurationMin === 'number'
       ? Math.round(parsedObj.estimatedDurationMin)
       : Math.max(15, items.length * 6);
 
@@ -837,57 +1014,112 @@ export function parseChatGptWorkoutImport(
   };
 }
 
-export const SAMPLE_CHATGPT_REPLY = `Great progress! Since you train at home with no pull-up bar, here is a crisp 30-minute Upper Push, Scapular Control & Core session you can import straight into Calisthenics 365:
+export interface SaveImportedWorkoutParams {
+  workout: WorkoutTemplate;
+  items: ParsedExercisePreview[];
+  newExercises: Exercise[];
+  scheduleDate?: string;
+}
+
+/**
+ * Persists a user-confirmed imported workout template (and any newly created custom exercises)
+ * to IndexedDB without modifying existing workoutSessions or setLogs history.
+ */
+export async function saveImportedWorkoutToDb(
+  params: SaveImportedWorkoutParams,
+  database: CalisthenicsDB = db
+): Promise<WorkoutTemplate> {
+  const { workout, items, newExercises, scheduleDate } = params;
+  const finalWorkout: WorkoutTemplate = {
+    ...workout,
+    name: workout.name.trim() || 'AI Coach Custom Workout',
+    exercises: items.map((i) => i.templateExercise),
+  };
+
+  const usedIds = new Set(finalWorkout.exercises.map((e) => e.exerciseId));
+  const newExercisesToSave = newExercises.filter((ex) => usedIds.has(ex.id));
+
+  await database.transaction(
+    'rw',
+    [database.customExercises, database.customWorkouts, database.scheduleOverrides],
+    async () => {
+      if (newExercisesToSave.length > 0) {
+        await database.customExercises.bulkPut(newExercisesToSave);
+      }
+      await database.customWorkouts.put(finalWorkout);
+      if (scheduleDate) {
+        await database.scheduleOverrides.put({
+          id: `ovr-${scheduleDate}`,
+          date: scheduleDate,
+          templateId: finalWorkout.id,
+          reason: 'Scheduled from AI Coach Bridge',
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+  );
+
+  return finalWorkout;
+}
+
+export const SAMPLE_WORKOUT_JSON: WorkoutImportJson = {
+  workoutName: 'AI Coach — Push & Core Builder',
+  subtitle: 'Equipment-free chest, shoulders & hollow core',
+  type: 'strength',
+  estimatedDurationMin: 28,
+  coachNotes:
+    'Keep ~2 reps in reserve on every set and focus on a smooth 2-second lowering phase.',
+  exercises: [
+    {
+      exerciseId: 'standard-pushups',
+      name: 'Standard Push-ups',
+      category: 'Chest',
+      sets: 3,
+      reps: '5-8',
+      trackingType: 'reps',
+      restSeconds: 90,
+      notes: 'Pause briefly 2 cm above the floor.',
+    },
+    {
+      exerciseId: 'pike-pushups',
+      name: 'Pike Push-ups',
+      category: 'Shoulders',
+      sets: 2,
+      reps: '4-6',
+      trackingType: 'reps',
+      restSeconds: 90,
+      notes: 'Lower crown of head forward of hands.',
+    },
+    {
+      name: 'Scapular Push-ups',
+      category: 'Shoulders',
+      sets: 2,
+      reps: '10-12',
+      trackingType: 'reps',
+      restSeconds: 60,
+      notes: 'Keep elbows locked straight; glide shoulder blades apart and together.',
+    },
+    {
+      exerciseId: 'hollow-body-hold',
+      name: 'Hollow-Body Hold',
+      category: 'Core',
+      sets: 3,
+      reps: '20-30s',
+      trackingType: 'seconds',
+      restSeconds: 60,
+      notes: 'Press lower back firmly into the floor.',
+    },
+  ],
+};
+
+export const SAMPLE_CHATGPT_REPLY = `### Coaching Assessment
+Great consistency with your equipment-free home setup! Here is a **planned workout** (not a completed session) designed to build pushing strength, scapular control, and hollow-body core tension without a pull-up bar.
+
+### Progression & Recovery Notes
+Once you hit the top of each rep/hold range across all sets with ~2 reps in reserve, add 1 rep per set or slow the lowering phase to 3 seconds. Aim for 7–9 hours of sleep and your daily protein target.
 
 \`\`\`json
-{
-  "workoutName": "AI Coach — Push & Core Builder",
-  "subtitle": "Equipment-free chest, shoulders & hollow core",
-  "type": "strength",
-  "estimatedDurationMin": 28,
-  "coachNotes": "Keep ~2 reps in reserve on every set and focus on a smooth 2-second lowering phase.",
-  "exercises": [
-    {
-      "exerciseId": "standard-pushups",
-      "name": "Standard Push-ups",
-      "category": "Chest",
-      "sets": 3,
-      "reps": "5-8",
-      "trackingType": "reps",
-      "restSeconds": 90,
-      "notes": "Pause briefly 2 cm above the floor."
-    },
-    {
-      "exerciseId": "pike-pushups",
-      "name": "Pike Push-ups",
-      "category": "Shoulders",
-      "sets": 2,
-      "reps": "4-6",
-      "trackingType": "reps",
-      "restSeconds": 90,
-      "notes": "Lower crown of head forward of hands."
-    },
-    {
-      "name": "Scapular Push-ups",
-      "category": "Shoulders",
-      "sets": 2,
-      "reps": "10-12",
-      "trackingType": "reps",
-      "restSeconds": 60,
-      "notes": "Keep elbows locked straight; glide shoulder blades apart and together."
-    },
-    {
-      "exerciseId": "hollow-body-hold",
-      "name": "Hollow-Body Hold",
-      "category": "Core",
-      "sets": 3,
-      "reps": "20-30s",
-      "trackingType": "seconds",
-      "restSeconds": 60,
-      "notes": "Press lower back firmly into the floor."
-    }
-  ]
-}
+${JSON.stringify(SAMPLE_WORKOUT_JSON, null, 2)}
 \`\`\`
 
-Let me know how your RPE feels after this session!`;
+Let me know how your RPE feels after this planned session!`;

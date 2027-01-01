@@ -11,6 +11,7 @@ import {
 import { getAdaptedTemplates } from '../data/program';
 import { db } from '../db/database';
 import {
+  useActivePlanSetup,
   useCustomWorkouts,
   useProfile,
   useScheduleOverrides,
@@ -34,6 +35,7 @@ export const CalendarPage: React.FC = () => {
   const sessions = useWorkoutSessions();
   const overrides = useScheduleOverrides();
   const customWorkouts = useCustomWorkouts();
+  const activePlan = useActivePlanSetup(profile?.activePlanId);
 
   const todayStr = getLocalDateString();
   const todayDate = new Date();
@@ -70,7 +72,8 @@ export const CalendarPage: React.FC = () => {
     selectedDate,
     profile,
     overrides,
-    customWorkouts
+    customWorkouts,
+    activePlan
   );
   const selectedCompleted = completedByDate.get(selectedDate) ?? [];
   const selectedOverride = overrides.find((o) => o.date === selectedDate);
@@ -188,7 +191,13 @@ export const CalendarPage: React.FC = () => {
 
           <div className="grid grid-cols-7 gap-1.5">
             {cells.map(({ date, inMonth }) => {
-              const tpl = getScheduledTemplateForDate(date, profile, overrides, customWorkouts);
+              const tpl = getScheduledTemplateForDate(
+                date,
+                profile,
+                overrides,
+                customWorkouts,
+                activePlan
+              );
               const done = (completedByDate.get(date)?.length ?? 0) > 0;
               const isToday = date === todayStr;
               const isSelected = date === selectedDate;

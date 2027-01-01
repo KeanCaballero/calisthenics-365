@@ -13,6 +13,7 @@ import { PROGRAM_PHASES } from '../data/program';
 import { db } from '../db/database';
 import {
   useAchievementRecords,
+  useActivePlanSetup,
   useProfile,
   useRecoveryLogs,
   useSetLogs,
@@ -34,6 +35,7 @@ export const ProgramPage: React.FC = () => {
   const setLogs = useSetLogs();
   const recoveryLogs = useRecoveryLogs();
   const achievementRecords = useAchievementRecords();
+  const activePlan = useActivePlanSetup(profile?.activePlanId);
 
   if (!profile) return <PageSkeleton />;
 
@@ -76,9 +78,55 @@ export const ProgramPage: React.FC = () => {
   return (
     <div className="space-y-8">
       <SectionHeader
-        title="365-Day Training Program"
-        subtitle="Four progressive bodyweight phases. Phases are skill and strength frameworks—not automatic deadlines. Advance only when your technique and performance are ready."
+        title={activePlan ? activePlan.name : '365-Day Training Program'}
+        subtitle={
+          activePlan
+            ? `${activePlan.plan.challenge.startDate} → ${activePlan.plan.challenge.endDate} · ${activePlan.plan.challenge.durationDays} days (${activePlan.plan.challenge.timezone}). Phases guide your progression without forcing automatic exercise jumps.`
+            : 'Four progressive bodyweight phases. Phases are skill and strength frameworks—not automatic deadlines. Advance only when your technique and performance are ready.'
+        }
       />
+
+      {activePlan && activePlan.plan.phases.length > 0 && (
+        <Card className="border-[#9FE823]/35 bg-[#11150F] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <Badge tone="lime">Active Prompt-to-Plan Challenge</Badge>
+              <h2 className="text-xl font-display font-bold text-white mt-1.5">
+                {activePlan.name} — Custom Phase Roadmap
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-[#A5A5AA]">
+              {activePlan.plan.phases.length} phases · {activePlan.plan.challenge.durationDays} days
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {activePlan.plan.phases.map((p) => (
+              <div
+                key={p.id}
+                className="rounded-xl bg-[#0A0C0F] border border-[#222731] p-3.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Badge tone={p.isAssessment ? 'sky' : 'lime'}>
+                    {p.isAssessment ? 'Assessment' : `Phase 0${p.order}`}
+                  </Badge>
+                  {p.dayStart > 0 && p.dayEnd > 0 && (
+                    <span className="text-[10px] font-mono text-[#9CA3AF]">
+                      Days {p.dayStart}–{p.dayEnd}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-bold text-white">{p.shortName}</p>
+                {p.startDate && p.endDate && (
+                  <p className="text-[11px] font-mono text-[#D4FF94]">
+                    {formatShortDate(p.startDate)} – {formatShortDate(p.endDate)}
+                  </p>
+                )}
+                {p.goal && <p className="text-xs text-[#9CA3AF] leading-snug">{p.goal}</p>}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Visual 4-Phase Sculpted Stone Stepper (1:1 parity with Landing Monuments) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">

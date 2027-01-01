@@ -34,6 +34,21 @@ export type TrackingType =
 
 export type ProgressionDecision = 'Progress' | 'Maintain' | 'Regress' | 'Recover';
 
+export interface RecoveryTargets {
+  sleepHoursMin: number;
+  sleepHoursMax: number;
+  waterLiters: number;
+  mobilityActivities?: string[];
+  notes?: string;
+}
+
+export interface AssessmentTargets {
+  frequencyDays?: number;
+  startingBenchmarks?: string[];
+  milestones?: string[];
+  performanceGoals?: string[];
+}
+
 export interface UserProfile {
   id: 'default';
   name: string;
@@ -64,6 +79,11 @@ export interface UserProfile {
   challengeDurationMonths?: ChallengeDurationMonths;
   intensityLevel?: IntensityLevel;
   onboardingCompleted?: boolean;
+  activePlanId?: string | null;
+  timezone?: string;
+  recoveryTargets?: RecoveryTargets | null;
+  assessmentTargets?: AssessmentTargets | null;
+  nutritionGuidance?: string[];
   programStartDate: string; // YYYY-MM-DD
   currentPhaseId: PhaseId;
   lastBackupAt: string | null;
@@ -158,7 +178,8 @@ export interface WorkoutTemplate {
   exercises: TemplateExercise[];
   description: string;
   isCustom?: boolean;
-  source?: 'chatgpt' | 'manual';
+  source?: 'chatgpt' | 'manual' | 'prompt-to-plan';
+  planId?: string;
   coachNotes?: string;
   createdAt?: string;
 }
@@ -293,6 +314,172 @@ export interface ProgressionEvaluation {
   sessionsEvaluated: number;
 }
 
+export interface PlanPhaseConfig {
+  id: string;
+  order: number;
+  name: string;
+  shortName: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  dayStart: number;
+  dayEnd: number;
+  goal: string;
+  objectives: string[];
+  milestones: string[];
+  isAssessment?: boolean;
+}
+
+export interface PlanSpecialDate {
+  date: string; // YYYY-MM-DD
+  templateKey: string; // e.g., 'workout-a', 'cardio-walk', 'rest', or custom workout key
+  label?: string;
+  note?: string;
+}
+
+export interface PlanScheduleConfig {
+  strengthDays: number[]; // 0=Sun..6=Sat
+  cardioDays: number[];
+  recoveryDays: number[];
+  restDays: number[];
+  rotationOrder: string[]; // workout keys e.g. ['workout-a', 'workout-b']
+  normalSequenceStartDate?: string; // YYYY-MM-DD
+  specialDates?: PlanSpecialDate[];
+}
+
+export interface PlanWorkoutExerciseConfig {
+  exerciseId?: string;
+  name: string;
+  category?: ExerciseCategory;
+  setsMin: number;
+  setsMax: number;
+  targetMin: number;
+  targetMax: number;
+  trackingType: TrackingType;
+  restSeconds: number;
+  notes?: string;
+  equipmentRequired?: EquipmentItem[];
+}
+
+export interface PlanWorkoutConfig {
+  key: string; // slug key e.g. 'workout-a', 'workout-b'
+  name: string;
+  subtitle: string;
+  type: 'strength' | 'cardio' | 'recovery';
+  estimatedDurationMin: number;
+  description: string;
+  coachNotes?: string;
+  exercises: PlanWorkoutExerciseConfig[];
+}
+
+export interface CalisthenicsPlanSchemaV1 {
+  schemaVersion: 1;
+  type: 'calisthenics365-plan';
+  challenge: {
+    name: string;
+    startDate: string; // YYYY-MM-DD
+    endDate: string; // YYYY-MM-DD
+    durationDays: number;
+    timezone: string;
+    objectives: string[];
+  };
+  profile: {
+    age?: number;
+    heightCm?: number;
+    weightKg?: number;
+    experience?: ExperienceLevel;
+    goal?: string;
+    trainingLocation?: string;
+    equipment?: EquipmentItem[];
+    limitations?: string[];
+    pushupBaseline?: { minimum: number; maximum: number };
+    pullupBaseline?: {
+      reportedMinimum: number;
+      reportedMaximum: number;
+      currentEquipmentAccess: boolean;
+    };
+  };
+  phases: PlanPhaseConfig[];
+  schedule: PlanScheduleConfig;
+  workouts: PlanWorkoutConfig[];
+  nutrition: {
+    proteinTargetGrams?: { min: number; max: number } | null;
+    calorieTarget?: number | null;
+    noAggressiveDeficit?: boolean;
+    goals?: string[];
+    mealGuidance?: string[];
+  };
+  recovery: {
+    sleepHoursTarget?: { min: number; max: number } | null;
+    hydrationLitersTarget?: number | null;
+    mobilityActivities?: string[];
+    checkInNotes?: string;
+  };
+  progress: {
+    assessmentFrequencyDays?: number | null;
+    startingBenchmarks?: string[];
+    milestones?: string[];
+    performanceGoals?: string[];
+  };
+}
+
+export type PlanDiagnosticDomain =
+  | 'format'
+  | 'profile'
+  | 'dates'
+  | 'phases'
+  | 'workouts'
+  | 'schedule'
+  | 'nutrition_recovery'
+  | 'validation';
+
+export type PlanDiagnosticStatus = 'parsed' | 'needs_review' | 'unresolved' | 'error';
+
+export interface PlanParseDiagnostic {
+  domain: PlanDiagnosticDomain;
+  label: string;
+  status: PlanDiagnosticStatus;
+  detail: string;
+}
+
+export type PlanSetupStatus = 'draft' | 'active' | 'superseded' | 'reverted';
+
+export type PlanSourceFormat = 'json' | 'natural_language' | 'hybrid' | 'example';
+
+export interface PlanPreApplySnapshot {
+  capturedAt: string;
+  previousProfile: UserProfile;
+  previousActivePlanId: string | null;
+  replacedFutureOverrides: ScheduleOverride[];
+}
+
+export interface PlanSetupSummary {
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+  phaseCount: number;
+  workoutTemplateCount: number;
+  plannedActiveDays: number;
+}
+
+export interface PlanSetupRecord {
+  id: string;
+  name: string;
+  schemaVersion: number;
+  status: PlanSetupStatus;
+  sourceFormat: PlanSourceFormat;
+  fingerprint: string;
+  rawPrompt: string;
+  plan: CalisthenicsPlanSchemaV1;
+  summary: PlanSetupSummary;
+  appliedTemplateIds: string[];
+  createdExerciseIds: string[];
+  preApplySnapshot?: PlanPreApplySnapshot;
+  createdAt: string;
+  updatedAt: string;
+  appliedAt?: string;
+  revertedAt?: string;
+}
+
 export interface BackupPayload {
   schemaVersion: number;
   exportedAt: string;
@@ -308,5 +495,6 @@ export interface BackupPayload {
     achievements: AchievementRecord[];
     customExercises?: Exercise[];
     customWorkouts?: WorkoutTemplate[];
+    planSetups?: PlanSetupRecord[];
   };
 }

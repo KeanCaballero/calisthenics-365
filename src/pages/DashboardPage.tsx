@@ -27,6 +27,7 @@ import { EXERCISE_MAP } from '../data/exercises';
 import { PROGRAM_PHASES } from '../data/program';
 import {
   useAchievementRecords,
+  useActivePlanSetup,
   useBodyMeasurements,
   useCustomExercises,
   useCustomWorkouts,
@@ -86,6 +87,7 @@ export const DashboardPage: React.FC = () => {
   const achievementRecords = useAchievementRecords();
   const customExercises = useCustomExercises();
   const customWorkouts = useCustomWorkouts();
+  const activePlan = useActivePlanSetup(profile?.activePlanId);
 
   const exerciseMap = useMemo(
     () => ({
@@ -165,10 +167,25 @@ export const DashboardPage: React.FC = () => {
   const { day: programDay, week: programWeek, totalDays, totalWeeks } = getProgramDayAndWeek(
     profile.programStartDate,
     todayStr,
-    challengeMonths
+    challengeMonths,
+    activePlan
   );
-  const todayTemplate = getScheduledTemplateForDate(todayStr, profile, overrides, customWorkouts);
-  const weekly = getWeeklySummary(sessions, recoveryLogs, profile, overrides, todayStr);
+  const todayTemplate = getScheduledTemplateForDate(
+    todayStr,
+    profile,
+    overrides,
+    customWorkouts,
+    activePlan
+  );
+  const weekly = getWeeklySummary(
+    sessions,
+    recoveryLogs,
+    profile,
+    overrides,
+    todayStr,
+    customWorkouts,
+    activePlan
+  );
   const consistency = calculateTrainingConsistency(
     sessions,
     profile.programStartDate,

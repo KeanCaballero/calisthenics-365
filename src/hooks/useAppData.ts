@@ -70,3 +70,18 @@ export function useCustomExercises() {
 export function useCustomWorkouts() {
   return useLiveQuery(() => db.customWorkouts.orderBy('createdAt').reverse().toArray(), []) ?? [];
 }
+
+export function usePlanSetups() {
+  return useLiveQuery(() => db.planSetups.orderBy('updatedAt').reverse().toArray(), []) ?? [];
+}
+
+export function useActivePlanSetup(activePlanId?: string | null) {
+  return useLiveQuery(
+    async () => {
+      if (!activePlanId) return null;
+      const found = await db.planSetups.get(activePlanId);
+      return found && found.status === 'active' ? found : null;
+    },
+    [activePlanId]
+  );
+}

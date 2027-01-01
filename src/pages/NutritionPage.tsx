@@ -201,7 +201,11 @@ export const NutritionPage: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Nutrition & Protein Tracker"
-        subtitle="Maintenance-oriented athletic nutrition built around hitting your daily protein range with practical, affordable Filipino staples."
+        subtitle={
+          profile.nutritionGuidance && profile.nutritionGuidance.length > 0
+            ? `Active plan guidance: ${profile.nutritionGuidance.join(' · ')}`
+            : 'Maintenance-oriented athletic nutrition built around hitting your daily protein range with practical, affordable Filipino staples.'
+        }
         action={
           <div className="flex flex-wrap items-center gap-2">
             {yesterdayLogs.length > 0 && (
